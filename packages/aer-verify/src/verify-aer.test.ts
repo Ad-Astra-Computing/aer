@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { createPrivateKey, sign as nodeSign } from 'node:crypto';
 import { hashBundleForSigning } from '@aer/schemas';
 import { createInMemorySigner, signingKeyIdFromPublicKey, type Signer } from '@aer-oss/attestation-test-utils';
 import { verifyAerBundle } from './verify-aer.js';
+import { builtinTrustRoot } from './trust/trust-root.js';
 import { bytesToHex, hexToBytes, bytesToBase64, base64ToBytes, utf8 } from './bytes.js';
 import { REASONS, type PinnedKey } from './result.js';
 import { hashLeaf, hashChildren, sha256 } from './rekor/merkle.js';
@@ -145,6 +148,26 @@ const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const nativeMlDsa = nodeMajor! > 24 || (nodeMajor === 24 && nodeMinor! >= 7);
 
 describe.skipIf(!nativeMlDsa)('verifyAerBundle: hybrid signatures', () => {
+  it.skipIf(!process.env.AER_PQ_ACTIVATION_KEY_PATH)('verifies a dual-signed bundle with the protected production key', async () => {
+    const signer = createInMemorySigner();
+    const bundle = await signBundle(signer, { ...BODY, signature_profile: 'ed25519+ml-dsa-65' });
+    const hash = hexToBytes((bundle.integrity as Record<string, unknown>).hash as string);
+    const privateKey = createPrivateKey(readFileSync(process.env.AER_PQ_ACTIVATION_KEY_PATH!));
+    const pqKey = builtinTrustRoot().pqSigningKeys![0]!;
+    (bundle.integrity as Record<string, unknown>).pq = {
+      alg: 'ml-dsa-65',
+      signature: bytesToBase64(nodeSign(null, hash, privateKey)),
+      signing_key_id: pqKey.signing_key_id,
+    };
+    const result = await verifyAerBundle(bundle, {
+      publicKeyHex: bytesToHex(signer.publicKey()),
+      pqPinnedKeys: [pqKey],
+      policy: { requirePq: true },
+    });
+    expect(result.ok).toBe(true);
+    expect(result.checks.pq).toEqual({ present: true, signature_valid: true, key_id_binding: true, key_pinned: true });
+  });
+
   async function hybrid() {
     const signer = createInMemorySigner();
     const bundle = await signBundle(signer, { ...BODY, signature_profile: 'ed25519+ml-dsa-65' });
