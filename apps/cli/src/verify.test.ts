@@ -123,6 +123,13 @@ describe('verifyAer', () => {
     expect(result.canonical_hash).toBe((currentBundle.integrity as { hash: string }).hash);
   });
 
+  it('enforces trusted PQ-required policy for a legacy bundle', async () => {
+    currentBundle = buildBundle();
+    const result = await verify({ baseUrl: 'http://test.local', aerId: AER_ID, trustRoot: TRUST, requirePq: true });
+    expect(result.verified).toBe(false);
+    expect(result.reason).toBe('pq_required');
+  });
+
   it.skipIf(!nativeMlDsa)('rejects a hybrid bundle until the PQ key is pinned, then verifies both signatures', async () => {
     const bundle = buildBundle({ signature_profile: 'ed25519+ml-dsa-65' });
     const pair = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify']);

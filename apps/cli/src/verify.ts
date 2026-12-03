@@ -13,6 +13,8 @@ export { assertUncompressed } from './http-guard.js';
 export interface VerifyOptions {
   baseUrl: string;
   aerId: string;
+  /** Trusted policy: reject legacy bundles without a hybrid signature. */
+  requirePq?: boolean;
   fetchImpl?: typeof fetch;
   /** Override the trust root (pinned AER signing keys + Rekor log keys). Defaults to
    *  the builtin root. Lets an enterprise pin its own keys (and lets tests exercise the
@@ -71,6 +73,7 @@ interface KeyResponse {
 // Map the core's reason codes to the legacy single-reason string the CLI has
 // always surfaced, so existing scripts + tests keep working.
 function legacyReason(res: VerifiedAer): string | undefined {
+  if (res.reasons.includes(REASONS.PQ_REQUIRED)) return REASONS.PQ_REQUIRED;
   if (res.reasons.includes(REASONS.PQ_MALFORMED)) return REASONS.PQ_MALFORMED;
   if (res.reasons.includes(REASONS.PQ_KEY_NOT_PINNED)) return REASONS.PQ_KEY_NOT_PINNED;
   if (res.reasons.includes(REASONS.PQ_KEY_ID_BINDING_MISMATCH)) return REASONS.PQ_KEY_ID_BINDING_MISMATCH;
@@ -96,6 +99,8 @@ function legacyReason(res: VerifiedAer): string | undefined {
 // no longer drift from the reference implementation. This function keeps the
 // network concerns (fetching the key, 404 handling) the core deliberately omits.
 export interface VerifyBundleSignatureOptions {
+  /** Trusted policy: reject legacy bundles without a hybrid signature. */
+  requirePq?: boolean;
   // Base URL to fetch the public signing key from, when `key` is not supplied
   // directly. Optional so a caller that already has the key in hand (e.g. a
   // locally pinned public-key.json) never needs network access.
@@ -142,7 +147,7 @@ export async function verifyBundleSignature(
     keyData = (await keyRes.json()) as KeyResponse;
   }
 
-  const res = await verifyAerBundle(bundle, { publicKeyHex: keyData.public_key_hex, pinnedKeys: trustRoot.aerSigningKeys, pqPinnedKeys: trustRoot.pqSigningKeys ?? [] });
+  const res = await verifyAerBundle(bundle, { publicKeyHex: keyData.public_key_hex, pinnedKeys: trustRoot.aerSigningKeys, pqPinnedKeys: trustRoot.pqSigningKeys ?? [], ...(opts.requirePq ? { policy: { requirePq: true } } : {}) });
 
   const out: BundleSignatureResult = {
     hash_match: res.checks.hash_match,
@@ -218,6 +223,7 @@ export async function verifyAer(opts: VerifyOptions): Promise<VerifyResult> {
     ...(publicKeyHex ? { publicKeyHex } : {}),
     pinnedKeys: trust.aerSigningKeys,
     pqPinnedKeys: trust.pqSigningKeys ?? [],
+    ...(opts.requirePq ? { policy: { requirePq: true } } : {}),
     ...(anchorEvidence ? { anchorEvidence } : {}),
     ...(anchorEvidenceMalformed ? { anchorEvidenceMalformed: true } : {}),
     rekorLogs: trust.rekorLogs,
