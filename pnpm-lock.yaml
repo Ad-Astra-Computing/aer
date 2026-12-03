@@ -42,14 +42,14 @@ importers:
         specifier: workspace:*
         version: link:../../packages/schemas
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       esbuild:
         specifier: ^0.28.0
         version: 0.28.1
       msw:
         specifier: ^3.0.0
-        version: 3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
       tsx:
         specifier: ^4.23.13
         version: 4.23.13
@@ -58,31 +58,31 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-auto-node:
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-emit:
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-hooks:
     dependencies:
@@ -91,14 +91,14 @@ importers:
         version: link:../aer-emit
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-mcp-guard:
     dependencies:
@@ -116,8 +116,8 @@ importers:
         specifier: ^5.0.0
         version: 5.0.6
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       hono:
         specifier: ^4.13.16
         version: 4.13.18
@@ -126,7 +126,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-mcp-recorder:
     dependencies:
@@ -135,14 +135,14 @@ importers:
         version: link:../aer-emit
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-resource-node:
     dependencies:
@@ -157,8 +157,8 @@ importers:
         specifier: ^5.0.0
         version: 5.0.6
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       hono:
         specifier: ^4.13.16
         version: 4.13.18
@@ -167,7 +167,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/aer-verify:
     devDependencies:
@@ -178,20 +178,20 @@ importers:
         specifier: workspace:*
         version: link:../schemas
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/attestation-test-utils:
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -229,8 +229,8 @@ importers:
         specifier: ^1.18.31
         version: 1.18.31
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       ai:
         specifier: ^7.0.107
         version: 7.0.107(zod@4.6.6)
@@ -245,7 +245,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
       zod:
         specifier: ^4.6.6
         version: 4.6.6
@@ -257,29 +257,29 @@ importers:
         version: 4.6.6
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
   packages/sdk-ts:
     devDependencies:
       '@types/node':
-        specifier: ^22.20.4
-        version: 22.20.4
+        specifier: ^26.6.11
+        version: 26.6.11
       msw:
         specifier: ^3.0.0
-        version: 3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
       vitest:
         specifier: ^4.1.11
-        version: 4.1.11(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+        version: 4.1.11(@types/node@26.6.11)(msw@3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
 
 packages:
 
@@ -1061,11 +1061,8 @@ packages:
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
 
-  '@types/node@22.20.4':
-    resolution: {integrity: sha512-zJRE40jpHtKqE/C4fgHrAKQLJuSpzEnP9ff9Y7YtoR3Wd2pwqzlekDeEuUQXjRd+QCYnVnNwuJYmhdk9XV8gvA==}
-
-  '@types/node@26.1.2':
-    resolution: {integrity: sha512-Vu4a5UFA9rIIFJ7rB/Vaafh9lrCQszopTCx6KjFboXTGQbPNasehVR5TEiithSDGyd1DEiUByggTZsg8jukeIg==}
+  '@types/node@26.6.11':
+    resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
 
   '@types/qs@6.15.1':
     resolution: {integrity: sha512-GZHUBZR9hckSUhrxmp1nG6NwdpM9fCunJwyThLW1X3AyHgd9IlHb6VANpQQqDr2o/qQp6McZ3y/IA2rVzKzSbw==}
@@ -1991,11 +1988,8 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
-  undici-types@6.21.0:
-    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
-
-  undici-types@8.3.0:
-    resolution: {integrity: sha512-j375ScV60dom+YkPFIfTLcOiPxkN/buHz5GobjLhixFuANaNs3C9l4GmrWqejgXWJ7BbJcFYpTEUkS1Ge8bpZQ==}
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
   undici@7.30.1:
     resolution: {integrity: sha512-03KrMbjIFDWQR5RNPrSw3bd1r12JpyFQl9/yxjUbJtqkjmllqC5lFjZh6ujeuJCKr8EOQvRW872Oy/az+nLYxg==}
@@ -2513,30 +2507,30 @@ snapshots:
 
   '@inquirer/ansi@2.0.7': {}
 
-  '@inquirer/confirm@6.1.1(@types/node@22.20.4)':
+  '@inquirer/confirm@6.1.1(@types/node@26.6.11)':
     dependencies:
-      '@inquirer/core': 11.2.1(@types/node@22.20.4)
-      '@inquirer/type': 4.0.7(@types/node@22.20.4)
+      '@inquirer/core': 11.2.1(@types/node@26.6.11)
+      '@inquirer/type': 4.0.7(@types/node@26.6.11)
     optionalDependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
 
-  '@inquirer/core@11.2.1(@types/node@22.20.4)':
+  '@inquirer/core@11.2.1(@types/node@26.6.11)':
     dependencies:
       '@inquirer/ansi': 2.0.7
       '@inquirer/figures': 2.0.7
-      '@inquirer/type': 4.0.7(@types/node@22.20.4)
+      '@inquirer/type': 4.0.7(@types/node@26.6.11)
       cli-width: 4.1.0
       fast-wrap-ansi: 0.2.2
       mute-stream: 3.0.0
       signal-exit: 4.1.0
     optionalDependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
 
   '@inquirer/figures@2.0.7': {}
 
-  '@inquirer/type@4.0.7(@types/node@22.20.4)':
+  '@inquirer/type@4.0.7(@types/node@26.6.11)':
     optionalDependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 
@@ -2733,7 +2727,7 @@ snapshots:
   '@types/body-parser@1.19.6':
     dependencies:
       '@types/connect': 3.4.38
-      '@types/node': 26.1.2
+      '@types/node': 26.6.11
 
   '@types/chai@5.2.3':
     dependencies:
@@ -2742,7 +2736,7 @@ snapshots:
 
   '@types/connect@3.4.38':
     dependencies:
-      '@types/node': 26.1.2
+      '@types/node': 26.6.11
 
   '@types/debug@4.1.13':
     dependencies:
@@ -2754,7 +2748,7 @@ snapshots:
 
   '@types/express-serve-static-core@5.1.2':
     dependencies:
-      '@types/node': 26.1.2
+      '@types/node': 26.6.11
       '@types/qs': 6.15.1
       '@types/range-parser': 1.2.7
       '@types/send': 1.2.1
@@ -2769,13 +2763,9 @@ snapshots:
 
   '@types/ms@2.1.0': {}
 
-  '@types/node@22.20.4':
+  '@types/node@26.6.11':
     dependencies:
-      undici-types: 6.21.0
-
-  '@types/node@26.1.2':
-    dependencies:
-      undici-types: 8.3.0
+      undici-types: 8.9.0
 
   '@types/qs@6.15.1': {}
 
@@ -2783,16 +2773,16 @@ snapshots:
 
   '@types/send@1.2.1':
     dependencies:
-      '@types/node': 26.1.2
+      '@types/node': 26.6.11
 
   '@types/serve-static@2.2.0':
     dependencies:
       '@types/http-errors': 2.0.5
-      '@types/node': 26.1.2
+      '@types/node': 26.6.11
 
   '@types/set-cookie-parser@2.4.10':
     dependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
 
   '@types/statuses@2.0.6':
     optional: true
@@ -2868,23 +2858,23 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.11(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.11(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.11
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      msw: 2.15.0(@types/node@22.20.4)(typescript@7.0.2)
-      vite: 7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)
+      msw: 2.15.0(@types/node@26.6.11)(typescript@7.0.2)
+      vite: 7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)
 
-  '@vitest/mocker@4.1.11(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))':
+  '@vitest/mocker@4.1.11(msw@3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))':
     dependencies:
       '@vitest/spy': 4.1.11
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      msw: 3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
-      vite: 7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)
+      msw: 3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
+      vite: 7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)
 
   '@vitest/pretty-format@4.1.11':
     dependencies:
@@ -3373,9 +3363,9 @@ snapshots:
     optionalDependencies:
       msgpackr-extract: 3.0.4
 
-  msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2):
+  msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2):
     dependencies:
-      '@inquirer/confirm': 6.1.1(@types/node@22.20.4)
+      '@inquirer/confirm': 6.1.1(@types/node@26.6.11)
       '@mswjs/interceptors': 0.41.9
       '@open-draft/deferred-promise': 3.0.0
       '@types/statuses': 2.0.6
@@ -3399,9 +3389,9 @@ snapshots:
       - '@types/node'
     optional: true
 
-  msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)):
+  msw@3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)):
     dependencies:
-      '@inquirer/confirm': 6.1.1(@types/node@22.20.4)
+      '@inquirer/confirm': 6.1.1(@types/node@26.6.11)
       '@msw/url': 0.1.2
       '@mswjs/interceptors': 0.45.7
       cookie: 2.0.1
@@ -3416,7 +3406,7 @@ snapshots:
     optionalDependencies:
       graphql: 16.14.2
       typescript: 7.0.2
-      vite: 7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)
+      vite: 7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)
     transitivePeerDependencies:
       - '@types/node'
       - supports-color
@@ -3738,9 +3728,7 @@ snapshots:
       '@typescript/typescript-win32-arm64': 7.0.2
       '@typescript/typescript-win32-x64': 7.0.2
 
-  undici-types@6.21.0: {}
-
-  undici-types@8.3.0: {}
+  undici-types@8.9.0: {}
 
   undici@7.30.1: {}
 
@@ -3752,7 +3740,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0):
+  vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0):
     dependencies:
       esbuild: 0.28.2
       fdir: 6.5.0(picomatch@4.0.7)
@@ -3761,15 +3749,15 @@ snapshots:
       rollup: 4.63.1
       tinyglobby: 0.2.17
     optionalDependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
       fsevents: 2.3.3
       tsx: 4.23.13
       yaml: 2.9.0
 
-  vitest@4.1.11(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)):
+  vitest@4.1.11(@types/node@26.6.11)(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.11
-      '@vitest/mocker': 4.1.11(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.11(msw@2.15.0(@types/node@26.6.11)(typescript@7.0.2))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.11
       '@vitest/runner': 4.1.11
       '@vitest/snapshot': 4.1.11
@@ -3786,17 +3774,17 @@ snapshots:
       tinyexec: 1.3.0
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)
+      vite: 7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.11(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)):
+  vitest@4.1.11(@types/node@26.6.11)(msw@3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.11
-      '@vitest/mocker': 4.1.11(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0))
+      '@vitest/mocker': 4.1.11(msw@3.0.2(@types/node@26.6.11)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)))(vite@7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0))
       '@vitest/pretty-format': 4.1.11
       '@vitest/runner': 4.1.11
       '@vitest/snapshot': 4.1.11
@@ -3813,10 +3801,10 @@ snapshots:
       tinyexec: 1.3.0
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 7.3.6(@types/node@22.20.4)(tsx@4.23.13)(yaml@2.9.0)
+      vite: 7.3.6(@types/node@26.6.11)(tsx@4.23.13)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
-      '@types/node': 22.20.4
+      '@types/node': 26.6.11
     transitivePeerDependencies:
       - msw
 

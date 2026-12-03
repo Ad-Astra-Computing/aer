@@ -72,7 +72,7 @@
   "devDependencies": {
     "@aer-oss/attestation-test-utils": "workspace:*",
     "@types/express": "^5.0.0",
-    "@types/node": "^22.20.4",
+    "@types/node": "^26.6.11",
     "hono": "^4.13.16",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
