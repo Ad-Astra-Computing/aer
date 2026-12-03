@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1
+
+### Patch Changes
+
+- [`76632bb`](https://github.com/Ad-Astra-Computing/aer/commit/76632bbce7cea7c01713c24332298828d2317f81) - Pin the Worker-compatible seed-form ML-DSA-65 production signing key. The previous key was never activated for issuance.
+
 ## 0.4.0
 
 ### Minor Changes
