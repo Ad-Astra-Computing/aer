@@ -47,8 +47,8 @@
         # "got:" value back in.
         pnpmDepsHashes = {
           x86_64-linux = "sha256-6oot9wEVgtlQkGtFl6KRlhyNyLZDSrC0iQJXIvg69ww=";
-          aarch64-darwin = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-          aarch64-linux = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+          aarch64-darwin = "sha256-GZ4pf02E+wAQiQ9kzomOwUBhAxhlFNv4+Gf26Ake3Ts=";
+          aarch64-linux = "sha256-kaOGMyYjXDd0te20DaVK+EeS8lu+3jxQxenIN2cu2Jk=";
         };
 
         pnpmDeps = pkgs.fetchPnpmDeps {
