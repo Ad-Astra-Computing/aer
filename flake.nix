@@ -46,9 +46,9 @@
         # `nix build .#checks.<system>.default` on that system, and copy the
         # "got:" value back in.
         pnpmDepsHashes = {
-          x86_64-linux = "sha256-uZDou3HW6adeAmCnLNbR7QGVYp3Nm06ROqNVMYlh8rw=";
-          aarch64-darwin = "sha256-gxyUt99BMSYjLop5DW0RonXmWZLddO8H2PSoJsMcsNA=";
-          aarch64-linux = "sha256-PHoWXddnVG9/NDzISzQzSqi0NzpuEQlQWsZ/at5wMDg=";
+          x86_64-linux = "sha256-6oot9wEVgtlQkGtFl6KRlhyNyLZDSrC0iQJXIvg69ww=";
+          aarch64-darwin = "sha256-GZ4pf02E+wAQiQ9kzomOwUBhAxhlFNv4+Gf26Ake3Ts=";
+          aarch64-linux = "sha256-kaOGMyYjXDd0te20DaVK+EeS8lu+3jxQxenIN2cu2Jk=";
         };
 
         pnpmDeps = pkgs.fetchPnpmDeps {
