@@ -71,6 +71,11 @@ interface KeyResponse {
 // Map the core's reason codes to the legacy single-reason string the CLI has
 // always surfaced, so existing scripts + tests keep working.
 function legacyReason(res: VerifiedAer): string | undefined {
+  if (res.reasons.includes(REASONS.PQ_MALFORMED)) return REASONS.PQ_MALFORMED;
+  if (res.reasons.includes(REASONS.PQ_KEY_NOT_PINNED)) return REASONS.PQ_KEY_NOT_PINNED;
+  if (res.reasons.includes(REASONS.PQ_KEY_ID_BINDING_MISMATCH)) return REASONS.PQ_KEY_ID_BINDING_MISMATCH;
+  if (res.reasons.includes(REASONS.PQ_SIGNATURE_INVALID)) return REASONS.PQ_SIGNATURE_INVALID;
+  if (res.reasons.includes(REASONS.PQ_SIGNATURE_ERROR)) return REASONS.PQ_SIGNATURE_ERROR;
   if (res.reasons.includes(REASONS.KEY_ID_BINDING_MISMATCH)) return 'key_id_binding_mismatch';
   if (res.reasons.includes(REASONS.SIGNATURE_ERROR)) return 'sig_error';
   // A mathematically-valid signature under a key the trust root does not pin: the record
@@ -137,7 +142,7 @@ export async function verifyBundleSignature(
     keyData = (await keyRes.json()) as KeyResponse;
   }
 
-  const res = await verifyAerBundle(bundle, { publicKeyHex: keyData.public_key_hex, pinnedKeys: trustRoot.aerSigningKeys });
+  const res = await verifyAerBundle(bundle, { publicKeyHex: keyData.public_key_hex, pinnedKeys: trustRoot.aerSigningKeys, pqPinnedKeys: trustRoot.pqSigningKeys ?? [] });
 
   const out: BundleSignatureResult = {
     hash_match: res.checks.hash_match,
@@ -212,6 +217,7 @@ export async function verifyAer(opts: VerifyOptions): Promise<VerifyResult> {
   const res = await verifyAerBundle(bundle, {
     ...(publicKeyHex ? { publicKeyHex } : {}),
     pinnedKeys: trust.aerSigningKeys,
+    pqPinnedKeys: trust.pqSigningKeys ?? [],
     ...(anchorEvidence ? { anchorEvidence } : {}),
     ...(anchorEvidenceMalformed ? { anchorEvidenceMalformed: true } : {}),
     rekorLogs: trust.rekorLogs,

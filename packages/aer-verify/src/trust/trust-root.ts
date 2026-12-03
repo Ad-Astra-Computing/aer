@@ -10,7 +10,7 @@
 // an optional signature envelope so the format is stable before the key exists.
 
 import { base64ToBytes } from '../bytes.js';
-import type { PinnedKey } from '../result.js';
+import type { PinnedKey, PinnedPqKey } from '../result.js';
 import type { CheckpointKey } from '../rekor/checkpoint.js';
 import { rekorSigstoreV1 } from './rekor-log.js';
 import { aerSigningKeys } from './aer-keys.js';
@@ -20,6 +20,8 @@ export interface TrustRoot {
   version: number;
   /** Platform AER signing keys (Ed25519) trusted to sign bundles. */
   aerSigningKeys: PinnedKey[];
+  /** ML-DSA-65 bundle keys. Omitted for trust roots predating hybrid records. */
+  pqSigningKeys?: PinnedPqKey[];
   /** Transparency-log keys trusted to sign anchor checkpoints. */
   rekorLogs: CheckpointKey[];
   /** ISO 8601 expiry; a verifier rejects an expired root. Omitted = no expiry. */
@@ -66,9 +68,23 @@ export function loadTrustRoot(doc: unknown, opts: LoadTrustRootOptions = {}): Tr
   }
 
   const aerSigningKeys = parseAerKeys(d['aerSigningKeys']);
+  const pqSigningKeys = parsePqKeys(d['pqSigningKeys']);
   const rekorLogs = parseRekorLogs(d['rekorLogs']);
 
-  return { version, aerSigningKeys, rekorLogs, ...(expiresAt ? { expiresAt } : {}) };
+  return { version, aerSigningKeys, pqSigningKeys, rekorLogs, ...(expiresAt ? { expiresAt } : {}) };
+}
+
+function parsePqKeys(v: unknown): PinnedPqKey[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) throw new Error('trust root: pqSigningKeys must be an array');
+  return v.map((raw, i) => {
+    const k = raw as Record<string, unknown>;
+    if (typeof k?.['signing_key_id'] !== 'string' || !/^[0-9a-f]{16}$/.test(k['signing_key_id']) ||
+        typeof k?.['public_key_spki_b64'] !== 'string' || !/^[A-Za-z0-9+/]{2632}$/.test(k['public_key_spki_b64'])) {
+      throw new Error(`trust root: pqSigningKeys[${i}] malformed`);
+    }
+    return { signing_key_id: k['signing_key_id'], public_key_spki_b64: k['public_key_spki_b64'] };
+  });
 }
 
 function parseAerKeys(v: unknown): PinnedKey[] {

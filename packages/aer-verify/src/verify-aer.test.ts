@@ -141,6 +141,84 @@ describe('verifyAerBundle: signature path', () => {
   });
 });
 
+describe('verifyAerBundle: hybrid signatures', () => {
+  async function hybrid() {
+    const signer = createInMemorySigner();
+    const bundle = await signBundle(signer, { ...BODY, signature_profile: 'ed25519+ml-dsa-65' });
+    const pair = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify']);
+    const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+    const hash = hexToBytes((bundle.integrity as Record<string, unknown>).hash as string);
+    const signature = new Uint8Array(await crypto.subtle.sign('ML-DSA-65', pair.privateKey, hash));
+    const kid = bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', spki))).slice(0, 16);
+    (bundle.integrity as Record<string, unknown>).pq = {
+      alg: 'ml-dsa-65', signature: bytesToBase64(signature), signing_key_id: kid,
+    };
+    return { bundle, signer, spki, kid };
+  }
+
+  it('requires both signatures and a pinned PQ key', async () => {
+    const { bundle, signer, spki, kid } = await hybrid();
+    const res = await verifyAerBundle(bundle, {
+      publicKeyHex: bytesToHex(signer.publicKey()),
+      pqPinnedKeys: [{ signing_key_id: kid, public_key_spki_b64: bytesToBase64(spki) }],
+    });
+    expect(res.ok).toBe(true);
+    expect(res.checks.pq).toEqual({ present: true, signature_valid: true, key_id_binding: true, key_pinned: true });
+
+    const unsigned = await verifyAerBundle(bundle, { publicKeyHex: bytesToHex(signer.publicKey()), pqPinnedKeys: [] });
+    expect(unsigned.ok).toBe(false);
+    expect(unsigned.reasons).toContain(REASONS.PQ_KEY_NOT_PINNED);
+
+    const pq = (bundle.integrity as Record<string, unknown>).pq as Record<string, unknown>;
+    const original = pq.signature;
+    pq.signature = bytesToBase64(new Uint8Array(3309));
+    const tampered = await verifyAerBundle(bundle, { publicKeyHex: bytesToHex(signer.publicKey()), pqPinnedKeys: [{ signing_key_id: kid, public_key_spki_b64: bytesToBase64(spki) }] });
+    expect(tampered.ok).toBe(false);
+    expect(tampered.reasons).toContain(REASONS.PQ_SIGNATURE_INVALID);
+    pq.signature = original;
+  });
+
+  it('fails closed on malformed or unsupported PQ blocks', async () => {
+    const { bundle, signer, spki, kid } = await hybrid();
+    const opts = { publicKeyHex: bytesToHex(signer.publicKey()), pqPinnedKeys: [{ signing_key_id: kid, public_key_spki_b64: bytesToBase64(spki) }] };
+    (bundle.integrity as Record<string, unknown>).pq = { alg: 'future-alg', signature: 'AA==', signing_key_id: kid };
+    const result = await verifyAerBundle(bundle, opts);
+    expect(result.ok).toBe(false);
+    expect(result.reasons).toContain(REASONS.PQ_MALFORMED);
+    (bundle.integrity as Record<string, unknown>).pq = null;
+    expect((await verifyAerBundle(bundle, opts)).ok).toBe(false);
+  });
+
+  it('rejects removal of the PQ block from a hybrid record', async () => {
+    const { bundle, signer } = await hybrid();
+    delete (bundle.integrity as Record<string, unknown>).pq;
+    const result = await verifyAerBundle(bundle, { publicKeyHex: bytesToHex(signer.publicKey()) });
+    expect(result.ok).toBe(false);
+    expect(result.reasons).toContain(REASONS.PQ_REQUIRED);
+  });
+
+  it('uses an injected PQ verifier and fails closed if it cannot decide', async () => {
+    const { bundle, signer, spki, kid } = await hybrid();
+    const opts = {
+      publicKeyHex: bytesToHex(signer.publicKey()),
+      pqPinnedKeys: [{ signing_key_id: kid, public_key_spki_b64: bytesToBase64(spki) }],
+    };
+    const valid = await verifyAerBundle(bundle, { ...opts, mlDsa65Verify: async () => true });
+    expect(valid.ok).toBe(true);
+    const unavailable = await verifyAerBundle(bundle, { ...opts, mlDsa65Verify: async () => { throw new Error('unsupported'); } });
+    expect(unavailable.ok).toBe(false);
+    expect(unavailable.reasons).toContain(REASONS.PQ_SIGNATURE_ERROR);
+  });
+
+  it('allows an external policy to require PQ on unmarked records', async () => {
+    const signer = createInMemorySigner();
+    const bundle = await signBundle(signer, BODY);
+    const result = await verifyAerBundle(bundle, { publicKeyHex: bytesToHex(signer.publicKey()), policy: { requirePq: true } });
+    expect(result.ok).toBe(false);
+    expect(result.reasons).toContain(REASONS.PQ_REQUIRED);
+  });
+});
+
 // verifyAerBundle's whole contract is that it resolves to a VerifiedAer, never
 // throws, over ATTACKER-CONTROLLED bundle shapes. Each case here would previously
 // have rejected with an uncaught error (a RangeError from stack overflow, or a

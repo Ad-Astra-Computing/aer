@@ -20,6 +20,19 @@ Moving from an earlier release? See [Upgrading](https://github.com/Ad-Astra-Comp
 Zero runtime dependencies. Uses Web Crypto (`crypto.subtle`), available in Node
 >= 22, Cloudflare Workers and modern browsers.
 
+Hybrid bundles carry a signed top-level `signature_profile: 'ed25519+ml-dsa-65'`
+and `integrity.pq`. The verifier requires both signatures and an out-of-band
+`pqPinnedKeys` entry `{ signing_key_id, public_key_spki_b64 }`. The PQ key ID is
+the first 16 hex characters of SHA-256 over the SPKI DER public key. A runtime
+without ML-DSA-65 Web Crypto support fails closed for a hybrid bundle; the
+legacy Ed25519 path remains available. Callers that require quantum-resistant
+verification in a runtime without native ML-DSA-65 may inject a separately
+reviewed `mlDsa65Verify(spki, hashBytes, signature)` implementation. The core
+does not silently fall back to Ed25519. Callers that require quantum-resistant
+verification of *all* records must set `policy: { requirePq: true }`. Otherwise
+an attacker who could forge Ed25519 in the future could create a fresh
+legacy-format record; the marker alone cannot prove a trusted issuance cutoff.
+
 ## Verify a bundle
 
 ```ts

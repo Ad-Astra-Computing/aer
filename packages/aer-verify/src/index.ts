@@ -45,6 +45,7 @@ export {
   REASONS,
   type ReasonCode,
   type PinnedKey,
+  type PinnedPqKey,
   type AnchorStatus,
   type AnchorCheck,
   type VerifiedAer,

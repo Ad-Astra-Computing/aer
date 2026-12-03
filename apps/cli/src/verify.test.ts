@@ -120,6 +120,23 @@ describe('verifyAer', () => {
     expect(result.canonical_hash).toBe((currentBundle.integrity as { hash: string }).hash);
   });
 
+  it('rejects a hybrid bundle until the PQ key is pinned, then verifies both signatures', async () => {
+    const bundle = buildBundle({ signature_profile: 'ed25519+ml-dsa-65' });
+    const pair = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify']);
+    const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+    const hash = (bundle.integrity as Record<string, string>).hash;
+    const signature = new Uint8Array(await crypto.subtle.sign('ML-DSA-65', pair.privateKey, Buffer.from(hash, 'hex')));
+    const kid = createHash('sha256').update(spki).digest('hex').slice(0, 16);
+    (bundle.integrity as Record<string, unknown>).pq = { alg: 'ml-dsa-65', signature: Buffer.from(signature).toString('base64'), signing_key_id: kid };
+    currentBundle = bundle;
+    const unpinned = await verify({ baseUrl: 'http://test.local', aerId: AER_ID, trustRoot: TRUST });
+    expect(unpinned.verified).toBe(false);
+    expect(unpinned.reason).toBe('pq_key_not_pinned');
+    const trusted = { ...TRUST, pqSigningKeys: [{ signing_key_id: kid, public_key_spki_b64: Buffer.from(spki).toString('base64') }] };
+    const valid = await verify({ baseUrl: 'http://test.local', aerId: AER_ID, trustRoot: trusted });
+    expect(valid.verified).toBe(true);
+  });
+
   it('verifies FALSE for a mathematically-valid bundle whose key is NOT pinned (blocker 2)', async () => {
     currentBundle = buildBundle();
     // No trustRoot override → the builtin root does not pin this test key.
