@@ -24,7 +24,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       - run: nix flake update
 
@@ -68,7 +68,7 @@ jobs:
         with:
           name: flake-lock
 
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       # Record pnpm now so a moved hash can be explained later. This job
       # never touches pnpm-lock.yaml or fetcherVersion, so a new pnpm is the
@@ -169,7 +169,7 @@ jobs:
           pattern: note-*
           path: ${{ runner.temp }}/notes
 
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       - name: Merge each system's proven hash line
         env:
