@@ -5,6 +5,9 @@ import { generateKeyPairSync, sign as nodeCryptoSign, createHash } from 'node:cr
 import { verifyAer } from './verify.js';
 import { canonicalHash, stripIntegrity } from '@aer/schemas';
 
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+const nativeMlDsa = nodeMajor! > 24 || (nodeMajor === 24 && nodeMinor! >= 7);
+
 // Generate a real Ed25519 key pair for the test
 const { publicKey: pubKeyObj, privateKey: privKeyObj } = generateKeyPairSync('ed25519');
 
@@ -120,7 +123,7 @@ describe('verifyAer', () => {
     expect(result.canonical_hash).toBe((currentBundle.integrity as { hash: string }).hash);
   });
 
-  it('rejects a hybrid bundle until the PQ key is pinned, then verifies both signatures', async () => {
+  it.skipIf(!nativeMlDsa)('rejects a hybrid bundle until the PQ key is pinned, then verifies both signatures', async () => {
     const bundle = buildBundle({ signature_profile: 'ed25519+ml-dsa-65' });
     const pair = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify']);
     const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));

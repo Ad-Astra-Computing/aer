@@ -141,7 +141,10 @@ describe('verifyAerBundle: signature path', () => {
   });
 });
 
-describe('verifyAerBundle: hybrid signatures', () => {
+const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
+const nativeMlDsa = nodeMajor! > 24 || (nodeMajor === 24 && nodeMinor! >= 7);
+
+describe.skipIf(!nativeMlDsa)('verifyAerBundle: hybrid signatures', () => {
   async function hybrid() {
     const signer = createInMemorySigner();
     const bundle = await signBundle(signer, { ...BODY, signature_profile: 'ed25519+ml-dsa-65' });
