@@ -19,7 +19,7 @@ describe('builtin trust root', () => {
     expect(root.version).toBe(3);
     expect(root.pqSigningKeys).toHaveLength(1);
     const key = root.pqSigningKeys![0]!;
-    expect(key.signing_key_id).toBe('012e42dcd3139825');
+    expect(key.signing_key_id).toBe('097f95363783ca82');
     expect(createHash('sha256').update(Buffer.from(key.public_key_spki_b64, 'base64')).digest('hex').slice(0, 16))
       .toBe(key.signing_key_id);
   });
