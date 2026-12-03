@@ -165,11 +165,17 @@ stdout, every diagnostic goes to stderr.
 ## Verify a record: `aer verify`
 
 Downloads the canonical bundle and the public signing key, recomputes the hash
-and checks the Ed25519 signature and transparency anchor locally.
+and checks the Ed25519 signature and transparency anchor locally. Hybrid
+records also require a pinned ML-DSA-65 signature.
 
 ```bash
 AER_BASE_URL=https://api.aer.run npx @adastracomputing/aer verify <aer-id>
 ```
+
+For a workflow that requires post-quantum assurance, add `--require-pq`.
+That trusted local policy rejects legacy records even if their Ed25519
+signature verifies. Apply it only to records issued after your verified PQ
+cutoff; it does not upgrade historical records.
 
 The signing keys and the transparency-log key the CLI accepts are pinned inside
 the CLI. There is deliberately no flag or variable to replace them: a trust

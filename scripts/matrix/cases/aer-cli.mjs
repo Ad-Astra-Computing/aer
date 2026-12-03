@@ -988,7 +988,7 @@ export default function register(registry) {
     c.assert.includes(again.stdout, 'Not logged in anywhere', 'message');
   });
 
-  t.case('link without flags in a terminal offers a picker and writes the chosen agent', async (c) => {
+  t.case('link in a terminal offers an agent picker and writes the chosen agent', async (c) => {
     // The picker runs only when stdin and stdout are a TTY, so this runs the
     // CLI under a pseudo-terminal from util-linux script(1) and answers the
     // prompt on its stdin.
@@ -1000,7 +1000,7 @@ export default function register(registry) {
     storeCredential(home, sink.url, { api_key: 'aer_cli_link', tenant_id: tenantId });
     const proj = c.tmp('proj-');
     const env = c.env(home, { AER_BASE_URL: sink.url, TERM: 'dumb' });
-    const cmd = `${join(c.install.binDir, 'aer')} link`;
+    const cmd = `${join(c.install.binDir, 'aer')} link --env laptop`;
     const r = await c.run('script', ['-qec', cmd, '/dev/null'], { cwd: proj, env, input: '1\n', timeoutMs: 60_000 });
     c.assert.exit(r, 0, `aer link under a pty; output: ${r.stdout.slice(-300)}`);
     c.assert.includes(r.stdout, 'Pick an agent', 'picker shown');
@@ -1015,4 +1015,3 @@ export default function register(registry) {
     c.assert.ok(!existsSync(join(proj2, 'aer.config.json')), 'a config was written without a choice');
   });
 }
-

@@ -25,3 +25,6 @@ overrides:
   hono: ^4.13.16
   # Reached through postcss's own dependency range; upstream hasn't re-pinned.
   source-map-js: ^1.2.2
+  # Conformance tooling resolves older transitive copies through the MCP and
+  # OpenCode SDKs; pin the Windows command-injection fix for the audit gate.
+  cross-spawn: ^7.1.0

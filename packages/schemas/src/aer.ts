@@ -192,6 +192,15 @@ export const TransparencyLog = z
   .strict();
 export type TransparencyLog = z.infer<typeof TransparencyLog>;
 
+export const PqIntegrity = z
+  .object({
+    alg: z.literal('ml-dsa-65'),
+    signature: z.string().regex(/^[A-Za-z0-9+/]{4412}$/),
+    signing_key_id: z.string().regex(/^[0-9a-f]{16}$/),
+  })
+  .strict();
+export type PqIntegrity = z.infer<typeof PqIntegrity>;
+
 export const Integrity = z
   .object({
     canonicalization: z.literal('json-c14n-v1'),
@@ -200,6 +209,7 @@ export const Integrity = z
     sig_alg: z.literal('ed25519'),
     signature: z.string().min(1),
     signing_key_id: HexId,
+    pq: PqIntegrity.optional(),
     anchored: z.boolean(),
     transparency_log: TransparencyLog.optional(),
   })
@@ -282,6 +292,7 @@ export type IdentityAssurance = z.infer<typeof IdentityAssurance>;
 export const AerBundle = z
   .object({
     schema_version: z.literal('aer.v1'),
+    signature_profile: z.literal('ed25519+ml-dsa-65').optional(),
     aer_id: Uuid,
     tenant_id: Uuid,
     agent_id: Uuid,
@@ -323,7 +334,11 @@ export const AerBundle = z
     integrity: Integrity,
     exports: Exports,
   })
-  .strict();
+  .strict()
+  .refine((bundle) => (bundle.signature_profile === 'ed25519+ml-dsa-65') === (bundle.integrity.pq !== undefined), {
+    message: 'hybrid signature profile and PQ signature must appear together',
+    path: ['integrity', 'pq'],
+  });
 export type AerBundle = z.infer<typeof AerBundle>;
 
 export type AerBundleUnsigned = Omit<AerBundle, 'integrity'>;
