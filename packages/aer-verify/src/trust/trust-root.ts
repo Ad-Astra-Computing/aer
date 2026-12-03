@@ -2,8 +2,8 @@
 // trusting aer.run at verification time: the platform AER signing keys (for the
 // bundle Ed25519 signature) and the transparency-log keys (for anchor checkpoints).
 //
-// The builtin root ships with the public Rekor log key baked in and an empty AER
-// signing-key set (those are fetched/pinned per deployment). A future SIGNED trust
+// The builtin root ships with the public Rekor log key and platform bundle
+// signing keys baked in for offline verification. A future SIGNED trust
 // root - the owner's offline root key over this document, with rotation + expiry -
 // lets third parties pin a single root and trust delegated keys transitively; that
 // signing step is owner-gated, so `loadTrustRoot` already models version/expiry and
@@ -14,6 +14,7 @@ import type { PinnedKey, PinnedPqKey } from '../result.js';
 import type { CheckpointKey } from '../rekor/checkpoint.js';
 import { rekorSigstoreV1 } from './rekor-log.js';
 import { aerSigningKeys } from './aer-keys.js';
+import { aerPqSigningKeys } from './pq-keys.js';
 
 export interface TrustRoot {
   /** Monotonic version; a newer root supersedes an older one. */
@@ -33,8 +34,9 @@ export interface TrustRoot {
  *  fetching any key from aer.run at verification time. */
 export function builtinTrustRoot(): TrustRoot {
   return {
-    version: 2,
+    version: 3,
     aerSigningKeys: aerSigningKeys(),
+    pqSigningKeys: aerPqSigningKeys(),
     rekorLogs: [rekorSigstoreV1()],
   };
 }
