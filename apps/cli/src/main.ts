@@ -80,7 +80,7 @@ const USAGE_TEXT = [
   '           (writes aer.config.json for this project from your aer login session)',
   '  aer ingest <file.jsonl | ->        (- = stdin)',
   '  aer import claude-code <file.jsonl | ->   (post-hoc; bodies-off; source_type=import)',
-  '  aer verify <aer-id>',
+  '  aer verify <aer-id> [--require-pq]',
   '  aer commitments verify --requests <file.json> (--aer <aer-id> | --bundle <file.json>) [--key <public-key.json>]',
   '           (offline: recompute content-commitment tags from YOUR key + plaintext and diff the bundle)',
   '  aer compare <aer-id-a> <aer-id-b> | --bundle-a <file.json> --bundle-b <file.json>',
@@ -861,7 +861,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     if (!aerId || !baseUrl) usage();
 
     try {
-      const result = await verifyAer({ baseUrl, aerId });
+      const result = await verifyAer({ baseUrl, aerId, requirePq: rest.includes('--require-pq') });
       console.log(JSON.stringify(result, null, 2));
       if (!result.verified) process.exit(1);
     } catch (err) {
@@ -1293,4 +1293,3 @@ async function cmdSentinelLocal(sub: string | undefined, args: string[]): Promis
   console.error('Usage: aer sentinel-local <install|uninstall|status|pause|resume> [options]');
   process.exit(64);
 }
-

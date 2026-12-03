@@ -8,9 +8,9 @@
 // `anchored` is never true, so no verifier over-claims.
 
 import { canonicalHash, stripIntegrity } from './canonical.js';
-import { hexEqual, hexToBytes, base64ToBytes } from './bytes.js';
+import { hexEqual, hexToBytes, base64ToBytes, bytesToHex } from './bytes.js';
 import { signingKeyIdFromPublicKeyHex, subtleEd25519Verify, type Ed25519Verify } from './keys.js';
-import { REASONS, type PinnedKey, type ReasonCode, type AnchorStatus, type VerifiedAer } from './result.js';
+import { REASONS, type PinnedKey, type PinnedPqKey, type ReasonCode, type AnchorStatus, type VerifiedAer } from './result.js';
 import { verifyAnchoredEvidence, ANCHOR_REASONS, type AnchorEvidence } from './rekor/anchor-binding.js';
 import type { CheckpointKey } from './rekor/checkpoint.js';
 
@@ -19,12 +19,15 @@ interface BundleIntegrity {
   signature: string;
   signing_key_id: string;
   anchored?: boolean;
+  pq?: unknown;
 }
 
 export interface VerifyAerOptions {
   /** Platform keys pinned out-of-band (from the trust root in Phase 2). When set,
    *  the bundle's key must be one of these unless requirePinnedKey is false. */
   pinnedKeys?: PinnedKey[];
+  /** Out-of-band ML-DSA-65 keys. A present PQ signature must chain to this set. */
+  pqPinnedKeys?: PinnedPqKey[];
   /** Fallback public key when the key is not pinned; surfaced with key_pinned:false. */
   publicKeyHex?: string;
   policy?: {
@@ -32,6 +35,8 @@ export interface VerifyAerOptions {
     requirePinnedKey?: boolean;
     /** Fail unless the anchor is cryptographically verified. */
     requireAnchor?: boolean;
+    /** Require hybrid verification even for records with no profile marker. */
+    requirePq?: boolean;
   };
   /** The stored transparency anchor (body + envelope + inclusion proof). When
    *  supplied with rekorLogs + a pinned AER key, the full offline chain is verified
@@ -47,6 +52,8 @@ export interface VerifyAerOptions {
   rekorLogs?: CheckpointKey[];
   /** Injectable Ed25519 verify for runtimes without native support (Safari < 17). */
   ed25519Verify?: Ed25519Verify;
+  /** Optional reviewed fallback for runtimes without native ML-DSA-65. */
+  mlDsa65Verify?: (publicKeySpki: Uint8Array, message: Uint8Array, signature: Uint8Array) => Promise<boolean>;
 }
 
 function readIntegrity(bundle: Record<string, unknown>): BundleIntegrity | null {
@@ -61,7 +68,19 @@ function readIntegrity(bundle: Record<string, unknown>): BundleIntegrity | null 
     signature: r['signature'],
     signing_key_id: r['signing_key_id'],
     ...(typeof r['anchored'] === 'boolean' ? { anchored: r['anchored'] } : {}),
+    ...(Object.hasOwn(r, 'pq') ? { pq: r['pq'] } : {}),
   };
+}
+
+function readPq(value: unknown): { signature: string; signing_key_id: string } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const p = value as Record<string, unknown>;
+  if (Object.keys(p).some((key) => !['alg', 'signature', 'signing_key_id'].includes(key))) return null;
+  if (p['alg'] !== 'ml-dsa-65' || typeof p['signature'] !== 'string' ||
+      typeof p['signing_key_id'] !== 'string' || !/^[0-9a-f]{16}$/.test(p['signing_key_id']) ||
+      !/^[A-Za-z0-9+/]{4412}$/.test(p['signature'])
+  ) return null;
+  return { signature: p['signature'], signing_key_id: p['signing_key_id'] };
 }
 
 export async function verifyAerBundle(
@@ -147,6 +166,50 @@ export async function verifyAerBundle(
     if (!reasons.includes(REASONS.KEY_NOT_PINNED)) reasons.push(REASONS.KEY_NOT_PINNED);
   }
 
+  // Hybrid records require a second, independently trusted signature over the
+  // same hash bytes. A malformed block is never treated as an old Ed-only record.
+  let pqCheck: NonNullable<VerifiedAer['checks']['pq']> | undefined;
+  const hybridRequired = bundle['signature_profile'] === 'ed25519+ml-dsa-65';
+  if (bundle['signature_profile'] !== undefined && !hybridRequired) reasons.push(REASONS.PQ_MALFORMED);
+  if ((hybridRequired || opts.policy?.requirePq) && !Object.hasOwn(integrity, 'pq')) reasons.push(REASONS.PQ_REQUIRED);
+  if (!hybridRequired && Object.hasOwn(integrity, 'pq')) reasons.push(REASONS.PQ_MALFORMED);
+  if (Object.hasOwn(integrity, 'pq')) {
+    pqCheck = { present: true, signature_valid: false, key_id_binding: false, key_pinned: false };
+    const pq = readPq(integrity.pq);
+    if (!pq) {
+      reasons.push(REASONS.PQ_MALFORMED);
+    } else {
+      const key = (opts.pqPinnedKeys ?? []).find((k) => k.signing_key_id === pq.signing_key_id);
+      if (!key) {
+        reasons.push(REASONS.PQ_KEY_NOT_PINNED);
+      } else {
+        pqCheck.key_pinned = true;
+        try {
+          const spki = base64ToBytes(key.public_key_spki_b64);
+          if (spki.length !== 1974) throw new Error('invalid ML-DSA-65 SPKI length');
+          const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', spki as unknown as ArrayBuffer));
+          pqCheck.key_id_binding = bytesToHex(digest).slice(0, 16) === pq.signing_key_id;
+          if (!pqCheck.key_id_binding) {
+            reasons.push(REASONS.PQ_KEY_ID_BINDING_MISMATCH);
+          } else {
+            const sig = base64ToBytes(pq.signature);
+            const message = hexToBytes(integrity.hash);
+            if (opts.mlDsa65Verify) {
+              pqCheck.signature_valid = await opts.mlDsa65Verify(spki, message, sig);
+            } else {
+              const imported = await crypto.subtle.importKey('spki', spki as unknown as ArrayBuffer, { name: 'ML-DSA-65' }, false, ['verify']);
+              pqCheck.signature_valid = await crypto.subtle.verify('ML-DSA-65', imported,
+                sig as unknown as ArrayBuffer, message as unknown as ArrayBuffer);
+            }
+            if (!pqCheck.signature_valid) reasons.push(REASONS.PQ_SIGNATURE_INVALID);
+          }
+        } catch {
+          reasons.push(REASONS.PQ_SIGNATURE_ERROR);
+        }
+      }
+    }
+  }
+
   // 5. Anchor. When the caller supplies the stored anchor evidence plus pinned Rekor
   //    log keys, verify the FULL offline chain (inclusion + checkpoint, then
   //    leaf↔body↔envelope↔attestation↔bundle) and set `anchored` from that. The
@@ -214,6 +277,9 @@ export async function verifyAerBundle(
     hashMatch &&
     signatureValid &&
     keyIdBinding &&
+    !reasons.includes(REASONS.PQ_REQUIRED) &&
+    !reasons.includes(REASONS.PQ_MALFORMED) &&
+    (!pqCheck || (pqCheck.signature_valid && pqCheck.key_id_binding && pqCheck.key_pinned)) &&
     (!requirePinnedKey || keyPinned) &&
     (!requireAnchor || anchored) &&
     // A present-but-CONTRADICTORY anchor downgrades the verdict even when anchoring
@@ -231,6 +297,7 @@ export async function verifyAerBundle(
       signature_valid: signatureValid,
       key_id_binding: keyIdBinding,
       key_pinned: keyPinned,
+      ...(pqCheck ? { pq: pqCheck } : {}),
       anchor: { status: anchorStatus, claim, claim_consistent: claimConsistent },
     },
     reasons,

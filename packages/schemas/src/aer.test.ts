@@ -76,6 +76,14 @@ describe('AerBundle', () => {
     expect(AerBundle.safeParse(baseBundle()).success).toBe(true);
   });
 
+  it('accepts paired hybrid fields and rejects either field alone', () => {
+    const pq = { alg: 'ml-dsa-65', signature: Buffer.alloc(3309).toString('base64'), signing_key_id: '0123456789abcdef' };
+    const bundle = { ...baseBundle(), signature_profile: 'ed25519+ml-dsa-65', integrity: { ...validIntegrity, pq } };
+    expect(AerBundle.safeParse(bundle).success).toBe(true);
+    expect(AerBundle.safeParse({ ...baseBundle(), signature_profile: 'ed25519+ml-dsa-65' }).success).toBe(false);
+    expect(AerBundle.safeParse({ ...baseBundle(), integrity: { ...validIntegrity, pq } }).success).toBe(false);
+  });
+
   it('rejects an absurdly long observation string (amplification defense)', () => {
     const b = baseBundle();
     b.observations.domains_contacted = ['a'.repeat(65_537)];

@@ -228,6 +228,12 @@ export async function startSink(opts = {}) {
     if (method === 'POST' && path === '/v1/attestations/introspect') return json(res, 200, { active: true });
 
     if (method === 'GET' && path === '/v1/agents') return json(res, 200, { agents });
+    if (method === 'GET' && path === '/v1/usage') return json(res, 200, {
+      state: 'ok',
+      new_sessions_allowed: true,
+      events: { used: 0, limit: 1000, percent: 0 },
+      sessions: { used: 0, limit: 100, percent: 0 },
+    });
     if (method === 'POST' && path === '/v1/agents') {
       const id = randomUUID();
       const a = { agent_id: id, id, name: rec.json?.name ?? 'agent', framework_type: rec.json?.framework_type ?? 'custom' };

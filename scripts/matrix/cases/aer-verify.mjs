@@ -115,6 +115,27 @@ const S = {
   },
   good_fallback_key: () => V.verifyAerBundle(bundle, { publicKeyHex: key.rawHex }),
   good_pinned: () => V.verifyAerBundle(bundle, { pinnedKeys: pinned }),
+  async hybrid_pinned() {
+    let pair;
+    try {
+      pair = await crypto.subtle.generateKey({ name: 'ML-DSA-65' }, true, ['sign', 'verify']);
+    } catch {
+      // Node 22 remains a supported package runtime but lacks native ML-DSA.
+      // It must still reject a marked bundle whose PQ signature is absent.
+      const marked = makeBundle(key, { signature_profile: 'ed25519+ml-dsa-65' });
+      const stripped = await V.verifyAerBundle(marked, { pinnedKeys: pinned });
+      return { nativeSupported: false, stripped };
+    }
+    const spki = new Uint8Array(await crypto.subtle.exportKey('spki', pair.publicKey));
+    const b = makeBundle(key, { signature_profile: 'ed25519+ml-dsa-65' });
+    const signature = new Uint8Array(await crypto.subtle.sign('ML-DSA-65', pair.privateKey, Buffer.from(b.integrity.hash, 'hex')));
+    b.integrity.pq = { alg: 'ml-dsa-65', signature: b64(signature), signing_key_id: hex(sha(spki)).slice(0, 16) };
+    const opts = { pinnedKeys: pinned, pqPinnedKeys: [{ signing_key_id: b.integrity.pq.signing_key_id, public_key_spki_b64: b64(spki) }] };
+    const valid = await V.verifyAerBundle(b, opts);
+    delete b.integrity.pq;
+    const stripped = await V.verifyAerBundle(b, opts);
+    return { nativeSupported: true, valid, stripped };
+  },
   wrong_pinned: () => V.verifyAerBundle(bundle, { pinnedKeys: [{ signing_key_id: other.kid, public_key_hex: other.rawHex }] }),
   wrong_key: () => V.verifyAerBundle(bundle, { publicKeyHex: other.rawHex }),
   no_key: () => V.verifyAerBundle(bundle, {}),
@@ -263,6 +284,16 @@ export default function register(registry) {
     c.assert.equal(v.ok, true, `verdict ${JSON.stringify(v.reasons)}`);
     c.assert.equal(v.checks.key_pinned, true, 'key_pinned');
     c.assert.equal(v.reasons.length, 0, 'reasons');
+  });
+
+  t.case('hybrid bundle requires both pinned signatures after package install', async (c) => {
+    const v = await scenario(c, 'hybrid_pinned');
+    if (v.nativeSupported) {
+      c.assert.equal(v.valid.ok, true, `hybrid verdict ${JSON.stringify(v.valid.reasons)}`);
+      c.assert.equal(v.valid.checks.pq.signature_valid, true, 'PQ signature');
+    }
+    c.assert.equal(v.stripped.ok, false, 'stripped PQ block must fail');
+    c.assert.ok(v.stripped.reasons.includes('pq_required'), JSON.stringify(v.stripped.reasons));
   });
 
   const denies = [
