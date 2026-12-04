@@ -445,6 +445,10 @@ function buildQueuedEvents(
   const subagentTranscript = event.kind === 'subagent_end' && event.separateAgentTranscript === true;
   const scan = numbered && !isCodex ? scanTranscriptForLlmUsage(event, subagentTranscript ? {} : transcriptStateOf(state)) : { events: [], state: {} };
   const codexScan = numbered && isCodex ? scanCodexTranscriptForLlmUsage(event, transcriptStateOf(state)) : { events: [], state: {} };
+  if ('droppedEvents' in scan && typeof scan.droppedEvents === 'number') state.droppedBudget += scan.droppedEvents;
+  if ('incomplete' in scan && scan.incomplete === true) {
+    console.warn('aer-hook: completed agent transcript exceeded the scan budget; model usage coverage is partial');
+  }
   state.toolsOpen = nextToolsOpen(state.toolsOpen, event.kind);
   emitHookEvent(event, sink, state, now);
   emitLlmUsageEvents(scan.events, sink, event.sessionRef);

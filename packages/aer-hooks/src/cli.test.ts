@@ -375,6 +375,25 @@ describe('aer-hook Claude Code transcript llm usage', () => {
     expect(usage[0]!.payload['harness_agent_id']).toBe('agent-42');
   });
 
+  it('reports completed-agent model calls omitted by the bounded outbox', async () => {
+    const parentPath = path.join(transcriptDir, 'parent-many-calls.jsonl');
+    const agentPath = path.join(transcriptDir, 'agent-many-calls.jsonl');
+    fs.writeFileSync(parentPath, '');
+    fs.writeFileSync(agentPath, Array.from({ length: 905 }, (_, i) => {
+      const line = JSON.parse(assistantLine(`agent-${i}`, `a${i}`)) as Record<string, unknown>;
+      line['isSidechain'] = true;
+      line['agentId'] = 'agent-42';
+      return JSON.stringify(line);
+    }).join('\n') + '\n');
+    const run = (payload: Record<string, unknown>) => runHook(['--harness', 'claude-code'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify({ session_id: 'harness-subagent-many-calls', ...payload }),
+    });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: agentPath, agent_id: 'agent-42' });
+    const report = postedEvents.find((e) => e.event_type === 'collector.report' && e.payload['phase'] === 'subagent_end');
+    expect(report?.payload['events_dropped_budget']).toBe(5);
+  });
+
   it('never puts the transcript assistant text on the wire', async () => {
     const transcriptPath = path.join(transcriptDir, 't.jsonl');
     fs.writeFileSync(transcriptPath, assistantLine('msg_1', 'a1') + '\n');
