@@ -336,6 +336,64 @@ describe('aer-hook Claude Code transcript llm usage', () => {
     expect(llm!.payload).toMatchObject({ model: 'claude-opus-4-8', provider: 'anthropic', input_tokens: 12, output_tokens: 340 });
   });
 
+  it('reads SubagentStop agent transcript without resetting the parent transcript cursor', async () => {
+    const parentPath = path.join(transcriptDir, 'parent.jsonl');
+    const agentPath = path.join(transcriptDir, 'agent.jsonl');
+    const sid = 'harness-subagent-usage-1';
+    fs.writeFileSync(parentPath, assistantLine('parent-1', 'p1') + '\n');
+    const agent = JSON.parse(assistantLine('agent-1', 'a1')) as Record<string, unknown>;
+    agent['isSidechain'] = true;
+    agent['agentId'] = 'agent-42';
+    fs.writeFileSync(agentPath, JSON.stringify(agent) + '\n');
+    const run = (payload: Record<string, unknown>) => runHook(['--harness', 'claude-code'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify({ session_id: sid, ...payload }),
+    });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: agentPath, agent_id: 'agent-42' });
+    fs.appendFileSync(parentPath, assistantLine('parent-2', 'p2') + '\n');
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(3);
+    expect(usage.map((e) => e.payload['harness_agent_id'])).toEqual([undefined, 'agent-42', undefined]);
+  });
+
+  it('uses the SubagentStop agent id for sidechain usage whose transcript entry omits it', async () => {
+    const parentPath = path.join(transcriptDir, 'parent-no-entry-id.jsonl');
+    const agentPath = path.join(transcriptDir, 'agent-no-entry-id.jsonl');
+    fs.writeFileSync(parentPath, '');
+    const agent = JSON.parse(assistantLine('agent-no-id', 'a1')) as Record<string, unknown>;
+    agent['isSidechain'] = true;
+    fs.writeFileSync(agentPath, JSON.stringify(agent) + '\n');
+    const run = (payload: Record<string, unknown>) => runHook(['--harness', 'claude-code'], envWith(), {
+      fetch: fetchImpl,
+      readInput: async () => JSON.stringify({ session_id: 'harness-subagent-no-entry-id', ...payload }),
+    });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: agentPath, agent_id: 'agent-42' });
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(1);
+    expect(usage[0]!.payload['harness_agent_id']).toBe('agent-42');
+  });
+
+  it('reports completed-agent model calls omitted by the bounded outbox', async () => {
+    const parentPath = path.join(transcriptDir, 'parent-many-calls.jsonl');
+    const agentPath = path.join(transcriptDir, 'agent-many-calls.jsonl');
+    fs.writeFileSync(parentPath, '');
+    fs.writeFileSync(agentPath, Array.from({ length: 905 }, (_, i) => {
+      const line = JSON.parse(assistantLine(`agent-${i}`, `a${i}`)) as Record<string, unknown>;
+      line['isSidechain'] = true;
+      line['agentId'] = 'agent-42';
+      return JSON.stringify(line);
+    }).join('\n') + '\n');
+    const run = (payload: Record<string, unknown>) => runHook(['--harness', 'claude-code'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify({ session_id: 'harness-subagent-many-calls', ...payload }),
+    });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: agentPath, agent_id: 'agent-42' });
+    const report = postedEvents.find((e) => e.event_type === 'collector.report' && e.payload['phase'] === 'subagent_end');
+    expect(report?.payload['events_dropped_budget']).toBe(5);
+  });
+
   it('never puts the transcript assistant text on the wire', async () => {
     const transcriptPath = path.join(transcriptDir, 't.jsonl');
     fs.writeFileSync(transcriptPath, assistantLine('msg_1', 'a1') + '\n');

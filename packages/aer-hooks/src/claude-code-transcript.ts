@@ -6,8 +6,9 @@ import type { EventSink } from '@adastracomputing/aer-emit';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { HookEvent } from './normalize.js';
-import { tailTranscript, type LlmUsageEvent } from './transcript-tail.js';
+import { MAX_TRANSCRIPT_READ_BYTES, tailTranscript, type LlmUsageEvent } from './transcript-tail.js';
 import { stripToIngestPayload } from './shared/ingest-allowlist.js';
+import { identifierField } from './shared/model-usage.js';
 
 /** How many message ids to remember per harness session, to bound the store. */
 const MAX_TRACKED_MESSAGE_IDS = 300;
@@ -20,6 +21,10 @@ const MAX_TRACKED_MESSAGE_IDS = 300;
  */
 export const FIRST_SCAN_TAIL_BYTES = 1024 * 1024;
 export const FIRST_SCAN_MAX_EVENTS = 50;
+
+/** Completed agent transcripts are read in bounded windows, retaining only what the outbox can hold. */
+export const COMPLETED_AGENT_MAX_SCAN_BYTES = 64 * 1024 * 1024;
+export const COMPLETED_AGENT_MAX_EVENTS = 900;
 
 const SCAN_KINDS: ReadonlySet<HookEvent['kind']> = new Set(['tool_end', 'turn_end', 'session_end', 'subagent_end']);
 
@@ -59,12 +64,57 @@ function toPayload(usage: LlmUsageEvent, sessionRef: string | undefined): Record
   if (usage.outputTokens !== undefined) payload['output_tokens'] = usage.outputTokens;
   if (sessionRef !== undefined) payload['session_ref'] = sessionRef;
   if (usage.agentType !== undefined) payload['agent_type'] = usage.agentType;
+  if (usage.harnessAgentId !== undefined) payload['harness_agent_id'] = usage.harnessAgentId;
   return payload;
 }
 
 export interface TranscriptScan {
   events: LlmUsageEvent[];
   state: TranscriptUsageState;
+  /** Exact number of parsed model calls excluded by the completed-agent queue cap. */
+  droppedEvents?: number;
+  /** A byte/line limit prevented a complete scan; callers must not imply full coverage. */
+  incomplete?: boolean;
+}
+
+function scanCompletedAgentTranscript(event: HookEvent, transcriptPath: string): TranscriptScan {
+  const size = fs.statSync(transcriptPath).size;
+  let offset = Math.max(0, size - COMPLETED_AGENT_MAX_SCAN_BYTES);
+  const clippedHead = offset > 0;
+  let startsMidLine = clippedHead;
+  const seenIds = new Set<string>();
+  let events: LlmUsageEvent[] = [];
+  let droppedEvents = 0;
+  const hookAgentId = identifierField(event.meta?.['harness_agent_id']);
+  let singleAgent = true;
+
+  while (offset < size) {
+    const result = tailTranscript({ transcriptPath, offset, emittedMessageIds: [...seenIds], startsMidLine });
+    // A JSONL line larger than one read window, or an unreadable file, cannot
+    // advance. Stop instead of spinning forever on hostile transcript input.
+    if (result.nextOffset <= offset) break;
+    offset = result.nextOffset;
+    startsMidLine = false;
+    for (const usage of result.events) {
+      seenIds.add(usage.messageId);
+      if (usage.isSidechain !== true || (usage.harnessAgentId !== undefined && usage.harnessAgentId !== hookAgentId)) {
+        singleAgent = false;
+      }
+      events.push(usage);
+    }
+    const excess = Math.max(0, events.length - COMPLETED_AGENT_MAX_EVENTS);
+    if (excess > 0) {
+      events = events.slice(excess);
+      droppedEvents += excess;
+    }
+  }
+
+  // A dedicated transcript can omit agentId on assistant rows. Only fill it
+  // when the entire scanned file has sidechain rows for this one hook agent.
+  if (hookAgentId !== undefined && singleAgent) {
+    for (const usage of events) usage.harnessAgentId ??= hookAgentId;
+  }
+  return { events, state: {}, droppedEvents, incomplete: clippedHead || offset < size };
 }
 
 // Read the event's transcript for newly-settled assistant turns (fs only, no
@@ -78,6 +128,9 @@ export function scanTranscriptForLlmUsage(event: HookEvent, prior: TranscriptUsa
   }
   try {
     const transcriptPath = event.transcriptPath;
+    if (event.separateAgentTranscript === true) {
+      return scanCompletedAgentTranscript(event, transcriptPath);
+    }
     const sameFile = prior.transcriptPath === transcriptPath;
     let offset = sameFile ? (prior.transcriptOffset ?? 0) : 0;
     const emittedMessageIds = sameFile ? (prior.emittedLlmMessageIds ?? []) : [];
