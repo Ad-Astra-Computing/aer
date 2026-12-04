@@ -357,6 +357,24 @@ describe('aer-hook Claude Code transcript llm usage', () => {
     expect(usage.map((e) => e.payload['harness_agent_id'])).toEqual([undefined, 'agent-42', undefined]);
   });
 
+  it('uses the SubagentStop agent id for sidechain usage whose transcript entry omits it', async () => {
+    const parentPath = path.join(transcriptDir, 'parent-no-entry-id.jsonl');
+    const agentPath = path.join(transcriptDir, 'agent-no-entry-id.jsonl');
+    fs.writeFileSync(parentPath, '');
+    const agent = JSON.parse(assistantLine('agent-no-id', 'a1')) as Record<string, unknown>;
+    agent['isSidechain'] = true;
+    fs.writeFileSync(agentPath, JSON.stringify(agent) + '\n');
+    const run = (payload: Record<string, unknown>) => runHook(['--harness', 'claude-code'], envWith(), {
+      fetch: fetchImpl,
+      readInput: async () => JSON.stringify({ session_id: 'harness-subagent-no-entry-id', ...payload }),
+    });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: agentPath, agent_id: 'agent-42' });
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(1);
+    expect(usage[0]!.payload['harness_agent_id']).toBe('agent-42');
+  });
+
   it('never puts the transcript assistant text on the wire', async () => {
     const transcriptPath = path.join(transcriptDir, 't.jsonl');
     fs.writeFileSync(transcriptPath, assistantLine('msg_1', 'a1') + '\n');

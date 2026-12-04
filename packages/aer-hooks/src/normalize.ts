@@ -417,11 +417,11 @@ export function normalizeClaudeCode(payload: unknown, lifecycle: Lifecycle = 1):
   // At SubagentStop Claude Code supplies the completed agent transcript
   // separately; transcript_path can still point at the parent transcript.
   // This path stays local and never enters the emitted event payload.
-  const transcriptPath = kind === 'subagent_end'
-    ? (asString(p['agent_transcript_path']) ?? asString(p['transcript_path']))
-    : asString(p['transcript_path']);
+  const parentTranscriptPath = asString(p['transcript_path']);
+  const agentTranscriptPath = kind === 'subagent_end' ? asString(p['agent_transcript_path']) : undefined;
+  const transcriptPath = agentTranscriptPath ?? parentTranscriptPath;
   if (transcriptPath !== undefined) event.transcriptPath = transcriptPath;
-  if (kind === 'subagent_end' && asString(p['agent_transcript_path']) !== undefined) event.separateAgentTranscript = true;
+  if (agentTranscriptPath !== undefined && agentTranscriptPath !== parentTranscriptPath) event.separateAgentTranscript = true;
   const meta = commonMeta(p, 'claude-code', kind);
   // Reasoning effort is a Claude Code field and rides in a nested object. It
   // is recorded wherever it appears rather than held back because the other

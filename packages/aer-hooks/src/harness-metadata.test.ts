@@ -149,6 +149,15 @@ describe('Claude Code metadata', () => {
     expect(e.meta?.['harness_agent_id']).toBe('agent-42');
   });
 
+  it('does not treat the parent transcript as a separate agent file when both paths match', () => {
+    const e = normalizeClaudeCode({
+      hook_event_name: 'SubagentStop', session_id: 's1', agent_id: 'agent-42',
+      transcript_path: '/parent.jsonl', agent_transcript_path: '/parent.jsonl',
+    }, 2);
+    expect(e.transcriptPath).toBe('/parent.jsonl');
+    expect(e.separateAgentTranscript).toBeUndefined();
+  });
+
   it('treats agent_type with no agent_id as the main thread, not a lane', () => {
     const e = normalizeClaudeCode({
       hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Bash',

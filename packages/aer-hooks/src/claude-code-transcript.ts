@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import type { HookEvent } from './normalize.js';
 import { tailTranscript, type LlmUsageEvent } from './transcript-tail.js';
 import { stripToIngestPayload } from './shared/ingest-allowlist.js';
+import { identifierField } from './shared/model-usage.js';
 
 /** How many message ids to remember per harness session, to bound the store. */
 const MAX_TRACKED_MESSAGE_IDS = 300;
@@ -93,6 +94,17 @@ export function scanTranscriptForLlmUsage(event: HookEvent, prior: TranscriptUsa
 
     const result = tailTranscript({ transcriptPath, offset, emittedMessageIds, startsMidLine });
     const events = sameFile ? result.events : result.events.slice(-FIRST_SCAN_MAX_EVENTS);
+    // Some Claude Code transcript revisions omit agentId on assistant rows.
+    // The completed agent's hook supplies its ID and its own transcript path.
+    // Use that ID only if every usage row is a sidechain and no row identifies
+    // a different agent; mixed files must remain unattributed rather than
+    // folding another agent's tokens into this one.
+    const hookAgentId = event.separateAgentTranscript === true
+      ? identifierField(event.meta?.['harness_agent_id']) : undefined;
+    if (hookAgentId !== undefined && result.events.every((usage) => usage.isSidechain === true &&
+      (usage.harnessAgentId === undefined || usage.harnessAgentId === hookAgentId))) {
+      for (const usage of events) usage.harnessAgentId ??= hookAgentId;
+    }
     const nextIds = [...emittedMessageIds, ...events.map((e) => e.messageId)].slice(-MAX_TRACKED_MESSAGE_IDS);
 
     return {

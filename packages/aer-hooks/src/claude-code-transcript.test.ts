@@ -8,7 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { EventSink } from '@adastracomputing/aer-emit';
 import type { HookEvent } from './normalize.js';
-import { shouldScanTranscript, emitTranscriptLlmUsage } from './claude-code-transcript.js';
+import { shouldScanTranscript, emitTranscriptLlmUsage, scanTranscriptForLlmUsage } from './claude-code-transcript.js';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 
 function assistantLine(id: string, uuid: string, opts: Partial<{ inTok: number; outTok: number; text: string }> = {}): string {
@@ -98,6 +98,21 @@ describe('emitTranscriptLlmUsage', () => {
     emitTranscriptLlmUsage(toolEndEvent(file), sink, {}, 'hs-1');
     expect(seen[0]!.payload).toMatchObject({ harness_agent_id: 'agent-42', agent_type: 'code-reviewer', model: 'claude-opus-4-8' });
     expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
+  });
+
+  it('does not assign missing IDs in a mixed-agent transcript to the stopped agent', () => {
+    const unknown = JSON.parse(assistantLine('msg_unknown', 'a1')) as Record<string, unknown>;
+    unknown['isSidechain'] = true;
+    const other = JSON.parse(assistantLine('msg_other', 'a2')) as Record<string, unknown>;
+    other['isSidechain'] = true;
+    other['agentId'] = 'agent-other';
+    fs.writeFileSync(file, JSON.stringify(unknown) + '\n' + JSON.stringify(other) + '\n');
+    const event: HookEvent = {
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'agent-42' },
+    };
+    const result = scanTranscriptForLlmUsage(event, {});
+    expect(result.events.map((usage) => usage.harnessAgentId)).toEqual([undefined, 'agent-other']);
   });
 
   it('gives every emitted event a deterministic id, stable across calls', () => {
