@@ -182,8 +182,8 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
       },
       onError,
     });
-    // Enforcer starts disabled (null) so a call made before the policy is
-    // known is ungated, except for the bounded wait the Vercel path takes.
+    // Enforcer starts disabled until a governing policy is known. The local
+    // requireUsagePolicy option makes supported SDK calls fail closed meanwhile.
     const state: PerSessionPolicy = { enforcer: new PolicyEnforcer(null) };
     sessionPolicy.set(session, state);
     // When an active policy governs this session, emit ONE policy.applied
@@ -214,7 +214,7 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
         apply(now.policy, now.unavailable === true);
       } else {
         state.awaiting = key;
-        policyCache.onSettled(key, (p) => apply(p));
+        policyCache.onSettled(key, (outcome) => apply(outcome.status === 'policy' ? outcome.policy : null));
       }
     }
     return session;
@@ -233,6 +233,7 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
     const wait = state.awaiting !== undefined ? policyCache.peek(state.awaiting) : undefined;
     return {
       enforcer: state.enforcer,
+      required: config.requireUsagePolicy,
       emit: (eventType, payload) => { s.capture({ event_type: eventType, payload }); },
       ...(wait && !wait.known && wait.pending && wait.waitUntil !== undefined
         ? { ready: wait.pending, waitUntil: wait.waitUntil }

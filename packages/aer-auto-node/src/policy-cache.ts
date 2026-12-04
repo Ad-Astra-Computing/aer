@@ -8,15 +8,21 @@ export type PolicyPeek =
   /** An answer. `unavailable` means it is past its TTL and the last refresh failed. */
   | { known: true; policy: UsagePolicy | null; unavailable?: true }
   /** Not known yet. `waitUntil` is present only while a bounded wait is still allowed. */
-  | { known: false; waitUntil?: number; pending?: Promise<void> };
+  | { known: false; unavailable?: true; waitUntil?: number; pending?: Promise<void> };
+
+/** A missing policy is an answer; a failed fetch is not. */
+export type PolicySettlement =
+  | { status: 'policy'; policy: UsagePolicy }
+  | { status: 'none' }
+  | { status: 'unavailable' };
 
 export interface PolicyCache {
   /** Start fetching `agentId`'s policy unless it is known or already being fetched. */
   prefetch(agentId: string): void;
   /** What is known now. Starts a fetch for an unknown agent and a refresh for a stale one. */
   peek(agentId: string): PolicyPeek;
-  /** Call `fn` once with the answer when the current fetch settles, or now if one is known or the fetch failed. */
-  onSettled(agentId: string, fn: (policy: UsagePolicy | null) => void): void;
+  /** Call `fn` once with the fetch outcome, distinguishing 404 from failure. */
+  onSettled(agentId: string, fn: (outcome: PolicySettlement) => void): void;
   /** Resolves when no fetch for `agentId` is in flight. Never rejects. */
   settled(agentId: string): Promise<void>;
 }
@@ -46,7 +52,7 @@ interface Entry {
   attempts: number;
   inflight?: Promise<void>;
   startedAt: number;
-  listeners: Array<(policy: UsagePolicy | null) => void>;
+  listeners: Array<(outcome: PolicySettlement) => void>;
 }
 
 export function createPolicyCache(opts: PolicyCacheOptions): PolicyCache {
@@ -91,7 +97,10 @@ export function createPolicyCache(opts: PolicyCacheOptions): PolicyCache {
     ).then(() => {
       delete e.inflight;
       const listeners = e.listeners.splice(0);
-      for (const fn of listeners) { try { fn(e.known ? e.policy : null); } catch { /* a listener never breaks the cache */ } }
+      const outcome: PolicySettlement = e.failedAt !== undefined
+        ? { status: 'unavailable' }
+        : e.policy ? { status: 'policy', policy: e.policy } : { status: 'none' };
+      for (const fn of listeners) { try { fn(outcome); } catch { /* a listener never breaks the cache */ } }
     });
   };
 
@@ -113,12 +122,17 @@ export function createPolicyCache(opts: PolicyCacheOptions): PolicyCache {
       // Only the first attempt for an agent may hold a caller up.
       const until = e.startedAt + waitMs;
       if (e.inflight && e.attempts === 1 && now() < until) return { known: false, waitUntil: until, pending: e.inflight };
-      return { known: false };
+      return e.failedAt !== undefined ? { known: false, unavailable: true } : { known: false };
     },
     onSettled(agentId, fn) {
       const e = entryFor(agentId);
       if (!e.known) start(agentId, e);
-      if (e.known || !e.inflight) { try { fn(e.policy); } catch { /* ignore */ } return; }
+      if (e.known || !e.inflight) {
+        const outcome: PolicySettlement = e.failedAt !== undefined
+          ? { status: 'unavailable' }
+          : e.policy ? { status: 'policy', policy: e.policy } : { status: 'none' };
+        try { fn(outcome); } catch { /* ignore */ } return;
+      }
       e.listeners.push(fn);
     },
     settled(agentId) {

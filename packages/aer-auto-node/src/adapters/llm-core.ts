@@ -41,6 +41,8 @@ const MAX_COMMIT_TEXT_BYTES = 4 * 1024 * 1024;
  */
 export interface PolicyOption {
   enforcer: PolicyEnforcer;
+  /** Explicit local opt-in: deny calls without an effective governing policy. */
+  required?: boolean;
   emit: (eventType: string, payload: Record<string, unknown>) => void;
   /**
    * Present only while the first fetch of this agent's policy in this process
@@ -48,7 +50,7 @@ export interface PolicyOption {
    * 3 s after that fetch started). A wrapper whose call is already
    * asynchronous (the Vercel provider layer) may wait on it until then and
    * resolve the option again, so a call racing process start is governed.
-   * Never rejects. Once any answer has arrived, cached or not, it is absent
+   * Never rejects. Once the fetch settles, it is absent
    * and nothing waits. The OpenAI and Anthropic client wrappers cannot wait
    * without changing the SDK's own promise type, so they ignore it.
    */
@@ -183,17 +185,36 @@ function emitViolations(policy: PolicyOption, violations: PolicyViolation[]): vo
 
 /**
  * The usage-policy pre-call gate. Records every violation and, in block mode,
- * throws AerPolicyError so the caller never makes the model call. The only
- * throw that reaches the host; an enforcer bug is swallowed and never blocks.
+ * throws AerPolicyError so the caller never makes the model call. The opt-in
+ * requirement also refuses an unavailable or unusable policy, including an
+ * enforcer failure. Default behavior remains fail-open for an enforcer bug.
  */
 export function gateBeforeCall(policy: PolicyOption | undefined, model: string | undefined): void {
+  if (policy?.required && (!policy.enforcer.active || !policy.enforcer.scopeResolved)) {
+    throw new AerPolicyError({
+      rule: 'policy_unavailable',
+      ...(model !== undefined ? { model } : {}),
+      policyId: policy.enforcer.policyId,
+      version: policy.enforcer.version,
+    });
+  }
   if (!policy || !policy.enforcer.active) return;
   let block: PolicyViolation | null = null;
   try {
     const result = policy.enforcer.beforeCall(model);
     emitViolations(policy, result.violations);
     block = result.block;
-  } catch { block = null; /* an enforcer bug must never block the host */ }
+  } catch {
+    if (policy.required) {
+      throw new AerPolicyError({
+        rule: 'policy_unavailable',
+        ...(model !== undefined ? { model } : {}),
+        policyId: policy.enforcer.policyId,
+        version: policy.enforcer.version,
+      });
+    }
+    block = null; // Default behavior remains fail-open for an enforcer bug.
+  }
   if (block) {
     throw new AerPolicyError({
       rule: block.rule,
@@ -313,9 +334,9 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
     // real re-submission.
     const requestRef = randomUUID();
 
-    // Usage-policy pre-call gate (P3). The ONLY case enforcement throws into the
-    // host is a block-mode blocking violation, thrown BEFORE the SDK call so the
-    // call never happens. Everything else (evaluation, emission) is fail-open.
+    // Usage-policy pre-call gate (P3). Block-mode violations and the opt-in
+    // requirement throw BEFORE the SDK call. Default evaluation and emission
+    // failures remain fail-open.
     const emitRequested = (): void => {
       if (!req) return;
       stats?.record(cfg.provider, 'call');

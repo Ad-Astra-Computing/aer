@@ -40,6 +40,76 @@ function policy(over: Partial<UsagePolicy> = {}): UsagePolicy {
 }
 
 describe('collector usage-policy enforcement', () => {
+  it.each([
+    ['missing (404)', async () => null],
+    ['unavailable (network/401/5xx/malformed)', async () => { throw new Error('unavailable'); }],
+  ])('requireUsagePolicy refuses a %s first policy answer and later calls', async (_label, policyFetcher) => {
+    const original = vi.fn(async () => ({ model: 'gpt-4o' }));
+    const proto = fakeProto(original);
+    const collector = createCollector(resolveConfig({
+      env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_REQUIRE_USAGE_POLICY: '1' }, configFile: {},
+    }), {
+      transport: recordingTransport().transport, patchInstaller: false,
+      adapterInstaller: adapterInstaller(proto), policyFetcher,
+    });
+    collector.capture({ event_type: 'noop', payload: {} });
+    await collector.session.flush();
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(() => proto.create({ model: 'gpt-4o' })).toThrow(AerPolicyError);
+    expect(() => proto.create({ model: 'gpt-4o' })).toThrow(AerPolicyError);
+    expect(original).not.toHaveBeenCalled();
+  });
+
+  it('requireUsagePolicy leaves a call outside an AER session alone', async () => {
+    const original = vi.fn(async () => ({ model: 'm' }));
+    const proto = fakeProto(original);
+    const cfg = resolveConfig({ env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_REQUIRE_USAGE_POLICY: '1' } });
+    cfg.session.strategy = 'server';
+    createCollector(cfg, {
+      transport: recordingTransport().transport, patchInstaller: false,
+      adapterInstaller: adapterInstaller(proto), policyFetcher: async () => null,
+    });
+    await expect(proto.create({ model: 'm' })).resolves.toBeDefined();
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
+  it('requireUsagePolicy permits a valid report policy after the first fetch', async () => {
+    const original = vi.fn(async () => ({ model: 'gpt-4o' }));
+    const proto = fakeProto(original);
+    const collector = createCollector(resolveConfig({
+      env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_REQUIRE_USAGE_POLICY: '1' }, configFile: {},
+    }), {
+      transport: recordingTransport().transport, patchInstaller: false,
+      adapterInstaller: adapterInstaller(proto), policyFetcher: async () => policy({ mode: 'report' }),
+    });
+    collector.capture({ event_type: 'noop', payload: {} });
+    await collector.session.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    await expect(proto.create({ model: 'gpt-4o' })).resolves.toBeDefined();
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['missing environment', undefined],
+    ['mismatched environment', 'env-b'],
+  ])('requireUsagePolicy refuses a scoped report policy with %s', async (_label, envId) => {
+    const original = vi.fn(async () => ({ model: 'm' }));
+    const proto = fakeProto(original);
+    const collector = createCollector(resolveConfig({
+      env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_REQUIRE_USAGE_POLICY: '1', ...(envId ? { AER_ENV_ID: envId } : {}) },
+    }), {
+      transport: recordingTransport().transport, patchInstaller: false,
+      adapterInstaller: adapterInstaller(proto),
+      policyFetcher: async () => policy({ mode: 'report', scope: { environment_id: 'env-a' } }),
+    });
+    collector.capture({ event_type: 'noop', payload: {} });
+    await collector.session.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(() => proto.create({ model: 'm' })).toThrow(AerPolicyError);
+    expect(original).not.toHaveBeenCalled();
+  });
+
   it('uses the session transport environment identity to ignore an out-of-scope policy', async () => {
     const { transport, emitted } = recordingTransport();
     const original = vi.fn(async () => ({ model: 'gpt-4o', usage: { prompt_tokens: 1, completion_tokens: 1 } }));

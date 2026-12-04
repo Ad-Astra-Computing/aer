@@ -134,6 +134,17 @@ describe('fetchUsagePolicyOutcome tells no policy from a fetch that failed', () 
     expect(await run(async () => jsonResponse(200, { version: 'x' }))).toEqual({ status: 'unavailable' });
   });
 
+  it('an aborted first fetch is unavailable', async () => {
+    const fetchImpl = (_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+    });
+    const out = await fetchUsagePolicyOutcome({
+      baseUrl: 'https://x', agentId: 'a', apiKey: 'k', timeoutMs: 10,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(out).toEqual({ status: 'unavailable' });
+  });
+
   it('no agent is an answer: there is nothing to govern', async () => {
     expect(await fetchUsagePolicyOutcome({ baseUrl: 'https://x', apiKey: 'k' })).toEqual({ status: 'none' });
   });
