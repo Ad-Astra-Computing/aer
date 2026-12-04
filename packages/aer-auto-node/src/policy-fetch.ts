@@ -88,14 +88,17 @@ function parsePolicy(json: unknown): UsagePolicy | null {
   const o = json as Record<string, unknown>;
   const policyId = o['policy_id'];
   const version = o['version'];
-  if (typeof policyId !== 'string' || typeof version !== 'number') return null;
-  // Trust nothing from the wire: an unrecognized mode disables enforcement.
+  if (typeof policyId !== 'string' || policyId.length === 0 || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return null;
+  // Unknown modes cannot be interpreted as a less restrictive policy.
   const rawMode = o['mode'];
-  const mode: PolicyMode = VALID_MODES.includes(rawMode as PolicyMode) ? (rawMode as PolicyMode) : 'off';
-  const onUnavailable = o['on_unavailable'] === 'fail_closed' ? 'fail_closed' : 'fail_open';
+  if (!VALID_MODES.includes(rawMode as PolicyMode)) return null;
+  const mode = rawMode as PolicyMode;
+  if (o['on_unavailable'] !== 'fail_open' && o['on_unavailable'] !== 'fail_closed') return null;
+  const onUnavailable = o['on_unavailable'];
   const scope = parseScope(o['scope']);
   if (o['scope'] !== undefined && scope === null) return null;
   const llm = parseLlm(o['llm']);
+  if (o['llm'] !== undefined && llm === null) return null;
   return {
     policy_id: policyId,
     version,
@@ -116,21 +119,42 @@ function parseScope(raw: unknown): UsagePolicy['scope'] | null {
   return { environment_id: environmentId };
 }
 
-function parseLlm(raw: unknown): UsagePolicyLlm | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
+function parseLlm(raw: unknown): UsagePolicyLlm | null | undefined {
+  if (raw === undefined) return undefined;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
+  const known = new Set(['allowed_models', 'denied_models', 'max_tokens_per_session', 'max_calls_per_session']);
+  if (Object.keys(o).some((key) => !known.has(key))) return null;
   const out: UsagePolicyLlm = {};
-  const allowed = stringArray(o['allowed_models']);
-  const denied = stringArray(o['denied_models']);
-  if (allowed) out.allowed_models = allowed;
-  if (denied) out.denied_models = denied;
-  if (typeof o['max_tokens_per_session'] === 'number') out.max_tokens_per_session = o['max_tokens_per_session'];
-  if (typeof o['max_calls_per_session'] === 'number') out.max_calls_per_session = o['max_calls_per_session'];
-  return Object.keys(out).length > 0 ? out : undefined;
+  if ('allowed_models' in o) {
+    const allowed = modelPatterns(o['allowed_models']);
+    if (!allowed) return null;
+    out.allowed_models = allowed;
+  }
+  if ('denied_models' in o) {
+    const denied = modelPatterns(o['denied_models']);
+    if (!denied) return null;
+    out.denied_models = denied;
+  }
+  if ('max_tokens_per_session' in o) {
+    const value = o['max_tokens_per_session'];
+    if (!validBudget(value, 1_000_000_000_000)) return null;
+    out.max_tokens_per_session = value;
+  }
+  if ('max_calls_per_session' in o) {
+    const value = o['max_calls_per_session'];
+    if (!validBudget(value, 1_000_000_000)) return null;
+    out.max_calls_per_session = value;
+  }
+  return out;
 }
 
-function stringArray(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const out = raw.filter((v): v is string => typeof v === 'string');
-  return out.length > 0 ? out : undefined;
+function modelPatterns(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length > 100) return null;
+  if (!raw.every((v) => typeof v === 'string' && v.length >= 1 && v.length <= 200)) return null;
+  return raw as string[];
+}
+
+function validBudget(value: unknown, max: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= max;
 }

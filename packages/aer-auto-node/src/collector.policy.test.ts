@@ -90,6 +90,33 @@ describe('collector usage-policy enforcement', () => {
     expect(original).toHaveBeenCalledTimes(1);
   });
 
+  it('requireUsagePolicy never dispatches when the HTTP policy contains malformed model rules', async () => {
+    const original = vi.fn(async () => ({ model: 'm' }));
+    const proto = fakeProto(original);
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      policy_id: 'p', agent_id: 'agent-1', version: 1, mode: 'block',
+      on_unavailable: 'fail_closed', llm: { denied_models: [42] },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }));
+    vi.stubGlobal('fetch', fetchImpl);
+    try {
+      const collector = createCollector(resolveConfig({
+        env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_REQUIRE_USAGE_POLICY: '1' },
+      }), {
+        transport: recordingTransport().transport, patchInstaller: false,
+        adapterInstaller: adapterInstaller(proto), onError: () => undefined,
+      });
+      collector.capture({ event_type: 'noop', payload: {} });
+      await collector.session.flush();
+      await new Promise((r) => setTimeout(r, 0));
+      expect(fetchImpl).toHaveBeenCalledTimes(1);
+      expect(() => proto.create({ model: 'm' })).toThrow(AerPolicyError);
+      expect(original).not.toHaveBeenCalled();
+      collector.uninstall();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([
     ['missing environment', undefined],
     ['mismatched environment', 'env-b'],

@@ -95,12 +95,12 @@ describe('fetchUsagePolicy', () => {
     expect(policy).toBeNull();
   });
 
-  it('coerces an unknown mode to off (disabled) rather than trusting it', async () => {
+  it('rejects an unknown mode rather than silently treating it as off', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, { ...OK_POLICY, mode: 'nonsense' }));
-    const policy = await fetchUsagePolicy({
+    const outcome = await fetchUsagePolicyOutcome({
       baseUrl: 'https://x', agentId: 'a', apiKey: 'k', fetchImpl: fetchImpl as unknown as typeof fetch,
     });
-    expect(policy?.mode).toBe('off');
+    expect(outcome).toEqual({ status: 'unavailable' });
   });
 
   it('returns null when no agentId is configured', async () => {
@@ -124,6 +124,43 @@ describe('fetchUsagePolicyOutcome tells no policy from a fetch that failed', () 
   it('a policy is an answer', async () => {
     const out = await run(async () => jsonResponse(200, { policy_id: 'p', version: 1, mode: 'block', on_unavailable: 'fail_closed' }));
     expect(out).toMatchObject({ status: 'policy', policy: { policy_id: 'p', mode: 'block', on_unavailable: 'fail_closed' } });
+  });
+
+  it.each([
+    ['unknown mode', { mode: 'unknown' }],
+    ['unknown unavailable setting', { on_unavailable: 'maybe' }],
+    ['missing unavailable setting', { on_unavailable: undefined }],
+    ['invalid version', { version: 0 }],
+    ['null LLM rules', { llm: null }],
+  ])('malformed policy metadata is unavailable: %s', async (_name, override) => {
+    expect(await run(async () => jsonResponse(200, { ...OK_POLICY, ...override }))).toEqual({ status: 'unavailable' });
+  });
+
+  it.each([
+    ['reviewer regression: numeric denied model', { denied_models: [42] }],
+    ['mixed allowed model types', { allowed_models: ['gpt-*', 42] }],
+    ['non-array denylist', { denied_models: 'gpt-*' }],
+    ['empty pattern', { allowed_models: [''] }],
+    ['oversized pattern', { denied_models: ['x'.repeat(201)] }],
+    ['too many patterns', { allowed_models: Array(101).fill('m') }],
+    ['negative call budget', { max_calls_per_session: -1 }],
+    ['fractional call budget', { max_calls_per_session: 1.5 }],
+    ['wrong token budget type', { max_tokens_per_session: '10' }],
+    ['oversized token budget', { max_tokens_per_session: 1_000_000_000_001 }],
+    ['unknown rule field', { max_cost_per_session: 1 }],
+    ['array-shaped rules', []],
+  ])('malformed present LLM rules are unavailable: %s', async (_name, llm) => {
+    expect(await run(async () => jsonResponse(200, { ...OK_POLICY, llm }))).toEqual({ status: 'unavailable' });
+  });
+
+  it('accepts valid empty and bounded LLM rules from the server', async () => {
+    const out = await run(async () => jsonResponse(200, {
+      ...OK_POLICY,
+      llm: { allowed_models: [], denied_models: ['gpt-*'], max_calls_per_session: 0, max_tokens_per_session: 1_000_000_000_000 },
+    }));
+    expect(out).toMatchObject({ status: 'policy', policy: { llm: {
+      allowed_models: [], denied_models: ['gpt-*'], max_calls_per_session: 0, max_tokens_per_session: 1_000_000_000_000,
+    } } });
   });
 
   it('a network error, a 5xx, a 401 and a body it cannot read are not answers', async () => {
