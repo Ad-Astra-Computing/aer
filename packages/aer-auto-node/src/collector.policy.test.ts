@@ -40,6 +40,31 @@ function policy(over: Partial<UsagePolicy> = {}): UsagePolicy {
 }
 
 describe('collector usage-policy enforcement', () => {
+  it('uses the session transport environment identity to ignore an out-of-scope policy', async () => {
+    const { transport, emitted } = recordingTransport();
+    const original = vi.fn(async () => ({ model: 'gpt-4o', usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+    const proto = fakeProto(original);
+    const scopedConfig = resolveConfig({
+      env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_ENV_ID: 'env-b' }, configFile: {},
+    });
+    const collector = createCollector(scopedConfig, {
+      transport,
+      patchInstaller: false,
+      adapterInstaller: adapterInstaller(proto),
+      policyFetcher: async () => policy({ scope: { environment_id: 'env-a' }, llm: { denied_models: ['*'] } }),
+    });
+
+    collector.capture({ event_type: 'noop', payload: {} });
+    await collector.session.flush();
+    await new Promise((r) => setTimeout(r, 0));
+    await proto.create({ model: 'gpt-4o' });
+    await collector.session.flush();
+
+    expect(original).toHaveBeenCalledTimes(1);
+    expect(emitted().some((e) => e.event_type === 'policy.applied')).toBe(false);
+    expect(emitted().some((e) => e.event_type === 'policy.violation')).toBe(false);
+  });
+
   it('block mode: a denied model throws AerPolicyError and never calls the SDK; emits policy.applied + policy.violation', async () => {
     const { transport, emitted } = recordingTransport();
     const original = vi.fn(async () => ({ model: 'gpt-4-vision', usage: { prompt_tokens: 1, completion_tokens: 1 } }));

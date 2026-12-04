@@ -191,7 +191,13 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
     const apply = (policy: import('./policy.js').UsagePolicy | null, unavailable = false): void => {
       delete state.awaiting;
       if (!policy) return;
-      const enforcer = new PolicyEnforcer(policy, { unavailable });
+      // Match the identity passed to createHttpTransport for this session.
+      // Never infer environment scope from an event supplied by the agent.
+      const envId = opts.envId ?? config.envId;
+      const enforcer = new PolicyEnforcer(policy, {
+        unavailable,
+        ...(envId !== undefined ? { envId } : {}),
+      });
       state.enforcer = enforcer;
       if (enforcer.active) {
         session.capture({

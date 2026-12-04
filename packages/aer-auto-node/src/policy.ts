@@ -31,6 +31,7 @@ export interface UsagePolicy {
   version: number;
   mode: PolicyMode;
   on_unavailable: 'fail_open' | 'fail_closed';
+  scope?: { environment_id?: string };
   llm?: UsagePolicyLlm;
 }
 
@@ -92,7 +93,7 @@ function policyMessage(f: AerPolicyErrorFields): string {
     case 'token_budget':
       return `AER usage policy: exceeds max_tokens_per_session ${f.limit} (observed ${f.observed})`;
     case 'policy_unavailable':
-      return `AER usage policy blocked model "${f.model ?? '(unknown)'}": the policy could not be refreshed and says fail_closed`;
+      return `AER usage policy blocked model "${f.model ?? '(unknown)'}": the policy could not be applied to this session`;
   }
 }
 
@@ -109,8 +110,8 @@ export function matchModel(patterns: string[], model: string): boolean {
   return false;
 }
 
-// Keep the same linear matcher as the control plane. A regex compiled from
-// many stars can backtrack for a long time on an attacker-controlled pattern.
+// Keep the same linear matcher as the control plane. A star covers every code
+// unit, including line breaks, without regular-expression backtracking.
 function matchesPattern(pattern: string, model: string): boolean {
   const p = pattern.toLowerCase();
   const s = model.toLowerCase();
@@ -135,6 +136,7 @@ function matchesPattern(pattern: string, model: string): boolean {
 export class PolicyEnforcer {
   private readonly policy: UsagePolicy | null;
   private readonly unavailable: boolean;
+  private readonly scopeUnknown: boolean;
   private tokens = 0;
   private calls = 0;
 
@@ -143,11 +145,16 @@ export class PolicyEnforcer {
    * block-mode policy that says `on_unavailable: fail_closed` then refuses
    * every call; any other policy keeps being enforced as it was.
    */
-  constructor(policy: UsagePolicy | null, opts: { unavailable?: boolean } = {}) {
+  constructor(policy: UsagePolicy | null, opts: { unavailable?: boolean; envId?: string } = {}) {
     this.unavailable = opts.unavailable === true;
+    const scopeEnv = policy?.scope?.environment_id;
+    this.scopeUnknown = scopeEnv !== undefined && opts.envId === undefined;
     // Treat 'off' as disabled up front, so every hot-path method is a cheap
     // early-return and never allocates.
-    this.policy = policy && policy.mode !== 'off' ? policy : null;
+    // The same environment ID opens the AER session. A policy scoped to a
+    // different environment is not the governing policy for this session.
+    this.policy = policy && policy.mode !== 'off' &&
+      (scopeEnv === undefined || opts.envId === undefined || scopeEnv === opts.envId) ? policy : null;
   }
 
   /** True when a governing policy is present and its mode is report or block. */
@@ -179,6 +186,14 @@ export class PolicyEnforcer {
     const action: 'report' | 'block' = policy.mode === 'block' ? 'block' : 'report';
     const llm = policy.llm ?? {};
     const violations: PolicyViolation[] = [];
+
+    // Without an environment identity, a scoped policy cannot be applied or
+    // discarded safely. Refuse in block mode; report the gap in report mode.
+    if (this.scopeUnknown) {
+      this.calls += 1;
+      const v: PolicyViolation = { rule: 'policy_unavailable', action, ...(model !== undefined ? { model } : {}) };
+      return { violations: [v], block: action === 'block' ? v : null };
+    }
 
     if (this.unavailable && action === 'block' && policy.on_unavailable === 'fail_closed') {
       this.calls += 1;
@@ -216,7 +231,7 @@ export class PolicyEnforcer {
    */
   afterCall(inputTokens?: number, outputTokens?: number): PolicyViolation[] {
     const policy = this.policy;
-    if (!policy) return [];
+    if (!policy || this.scopeUnknown) return [];
     const llm = policy.llm ?? {};
     const maxTokens = llm.max_tokens_per_session;
     const add = (safeCount(inputTokens)) + (safeCount(outputTokens));
