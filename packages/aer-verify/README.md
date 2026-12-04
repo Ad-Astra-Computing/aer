@@ -104,7 +104,7 @@ dependency-free):
 import * as ed from '@noble/ed25519';
 await verifyAerBundle(bundle, {
   publicKeyHex,
-  ed25519Verify: (pub, msg, sig) => ed.verifyAsync(sig, msg, pub),
+  ed25519Verify: (pub, msg, sig) => ed.verifyAsync(sig, msg, pub, { zip215: false }),
 });
 ```
 
