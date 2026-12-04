@@ -11,6 +11,13 @@ allowBuilds:
   msw: false
 
 overrides:
+  # Keep test tooling above the mocker security fixes without changing the
+  # published packages' development dependency ranges.
+  vitest: ^4.1.12
+  # OpenCode's plugin is used only for type conformance here. Its published
+  # dependency pins lag the fixes; this Effect beta also drops vulnerable TOML.
+  '@opencode-ai/plugin>effect': 4.0.0-beta.107
+  '@opencode-ai/plugin>zod': ^4.6.6
   vite: ^7.3.8
   # Reached only through the express peer dependency our tests install, so no
   # published package carries it, but the release gate wants a clean audit.
