@@ -38,6 +38,22 @@ describe('fetchUsagePolicy', () => {
     expect(policy?.llm?.denied_models).toEqual(['*-vision']);
   });
 
+  it('retains the server environment scope instead of applying a scoped policy everywhere', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { ...OK_POLICY, scope: { environment_id: 'env-a' } }));
+    const policy = await fetchUsagePolicy({
+      baseUrl: 'https://x', agentId: 'a', apiKey: 'k', fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(policy?.scope).toEqual({ environment_id: 'env-a' });
+  });
+
+  it('does not turn a malformed scope into an unscoped policy', async () => {
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { ...OK_POLICY, scope: { environment_id: 4 } }));
+    const outcome = await fetchUsagePolicyOutcome({
+      baseUrl: 'https://x', agentId: 'a', apiKey: 'k', fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    expect(outcome).toEqual({ status: 'unavailable' });
+  });
+
   it('returns null on 404 (no policy configured)', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(404, { error: 'not_found' }));
     const policy = await fetchUsagePolicy({
