@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1
+
+### Patch Changes
+
+- [`e5b2aee`](https://github.com/Ad-Astra-Computing/aer/commit/e5b2aee6a9551773090dbac576825cab363b1b92) - Match LLM model policy patterns without case, consistent with the AER server policy evaluator.
+
 ## 0.8.0
 
 ### Minor Changes
