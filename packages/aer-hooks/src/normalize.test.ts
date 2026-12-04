@@ -125,6 +125,16 @@ describe('normalizeClaudeCode', () => {
   it('leaves transcriptPath undefined when the payload has none', () => {
     expect(normalizeClaudeCode(ccPostToolUse).transcriptPath).toBeUndefined();
   });
+
+  it('keeps the documented SubagentStop transcript separate from the lead transcript', () => {
+    const e = normalizeClaudeCode({ hook_event_name: 'SubagentStop', session_id: 'lead',
+      transcript_path: '/lead.jsonl', agent_transcript_path: '/lead/subagents/agent-sub-1.jsonl',
+      agent_id: 'sub-1', agent_type: 'Explore' });
+    expect(e.transcriptPath).toBe('/lead.jsonl');
+    expect(e.agentTranscriptPath).toBe('/lead/subagents/agent-sub-1.jsonl');
+    expect(e.meta?.['harness_agent_id']).toBe('sub-1');
+    expect(e.meta).not.toHaveProperty('agent_transcript_path');
+  });
 });
 
 describe('redaction', () => {

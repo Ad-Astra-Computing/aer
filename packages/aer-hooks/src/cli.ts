@@ -55,6 +55,7 @@ import {
 import {
   scanTranscriptForLlmUsage,
   emitLlmUsageEvents,
+  scanSubagentTranscriptForLlmUsage,
   type TranscriptUsageState,
 } from './claude-code-transcript.js';
 import {
@@ -440,15 +441,30 @@ function buildQueuedEvents(
   // both unconditionally used to clobber the offset).
   const isCodex = event.meta?.['harness'] === 'codex';
   const scan = numbered && !isCodex ? scanTranscriptForLlmUsage(event, transcriptStateOf(state)) : { events: [], state: {} };
+  const childUsage = numbered && !isCodex ? scanSubagentTranscriptForLlmUsage(event) : [];
   const codexScan = numbered && isCodex ? scanCodexTranscriptForLlmUsage(event, transcriptStateOf(state)) : { events: [], state: {} };
   state.toolsOpen = nextToolsOpen(state.toolsOpen, event.kind);
   emitHookEvent(event, sink, state, now);
-  emitLlmUsageEvents(scan.events, sink, event.sessionRef);
+  // A subagent's dedicated transcript is stronger attribution evidence than
+  // an isSidechain row in the lead transcript. Prefer it when both files name
+  // the same message in this scan, while never rewriting an already-sent id.
+  const priorIds = new Set(state.emittedLlmMessageIds ?? []);
+  const harnessAgentId = event.meta?.['harness_agent_id'];
+  const newChildUsage = typeof harnessAgentId === 'string'
+    ? childUsage.filter((e) => !priorIds.has(e.messageId)) : [];
+  const childIds = new Set(newChildUsage.map((e) => e.messageId));
+  emitLlmUsageEvents(scan.events.filter((e) => !childIds.has(e.messageId)), sink, event.sessionRef);
+  if (typeof harnessAgentId === 'string') {
+    emitLlmUsageEvents(newChildUsage, sink, event.sessionRef, harnessAgentId);
+  }
   const codexModel = typeof event.meta?.['model'] === 'string' ? (event.meta['model'] as string) : undefined;
   emitCodexLlmUsageEvents(codexScan.events, sink, event.sessionRef, codexModel, codexScan.state.provider);
   if (scan.state.transcriptPath !== undefined) state.transcriptPath = scan.state.transcriptPath;
   if (scan.state.transcriptOffset !== undefined) state.transcriptOffset = scan.state.transcriptOffset;
   if (scan.state.emittedLlmMessageIds !== undefined) state.emittedLlmMessageIds = scan.state.emittedLlmMessageIds;
+  if (typeof harnessAgentId === 'string' && newChildUsage.length > 0) {
+    state.emittedLlmMessageIds = [...(state.emittedLlmMessageIds ?? []), ...newChildUsage.map((e) => e.messageId)].slice(-300);
+  }
   // A Codex session has one provider for its life, but a stale one must not
   // survive a transcript_path change: a new file with no readable
   // session_meta (yet) would otherwise inherit the previous file's cached

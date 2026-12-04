@@ -8,7 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { EventSink } from '@adastracomputing/aer-emit';
 import type { HookEvent } from './normalize.js';
-import { shouldScanTranscript, emitTranscriptLlmUsage } from './claude-code-transcript.js';
+import { shouldScanTranscript, emitTranscriptLlmUsage, scanSubagentTranscriptForLlmUsage, emitLlmUsageEvents } from './claude-code-transcript.js';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 
 function assistantLine(id: string, uuid: string, opts: Partial<{ inTok: number; outTok: number; text: string }> = {}): string {
@@ -146,6 +146,33 @@ describe('emitTranscriptLlmUsage', () => {
     const result = emitTranscriptLlmUsage(toolEndEvent(path.join(dir, 'gone.jsonl')), sink, {}, 'hs-1');
     expect(seen).toHaveLength(0);
     expect(result.emitted).toBe(0);
+  });
+
+  it('attributes usage from the explicit subagent transcript to its observed id', () => {
+    const child = path.join(dir, 'subagents', 'agent-sub-1.jsonl');
+    fs.mkdirSync(path.dirname(child));
+    fs.writeFileSync(child, assistantLine('child-msg', 'child-row', { inTok: 7, outTok: 11 }) + '\n');
+    fs.writeFileSync(file, assistantLine('lead-msg', 'lead-row') + '\n');
+    const event: HookEvent = { kind: 'subagent_end', sessionRef: 'hs-1', transcriptPath: file,
+      agentTranscriptPath: child, meta: { harness: 'claude-code', harness_agent_id: 'sub-1' } };
+    const usage = scanSubagentTranscriptForLlmUsage(event);
+    expect(usage.map((u) => u.messageId)).toEqual(['child-msg']);
+    const { sink, seen } = collectingSink();
+    emitLlmUsageEvents(usage, sink, 'hs-1', 'sub-1');
+    expect(seen[0]!.payload).toMatchObject({ model: 'claude-opus-4-8', input_tokens: 7,
+      output_tokens: 11, harness_agent_id: 'sub-1' });
+    expect(JSON.stringify(seen)).not.toContain(child);
+    expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
+  });
+
+  it('refuses attribution when the id or distinct child transcript is absent', () => {
+    const child = path.join(dir, 'subagents', 'agent-sub-1.jsonl');
+    fs.mkdirSync(path.dirname(child));
+    fs.writeFileSync(child, assistantLine('child-msg', 'child-row') + '\n');
+    expect(scanSubagentTranscriptForLlmUsage({ kind: 'subagent_end', agentTranscriptPath: child,
+      meta: { harness: 'claude-code' } })).toEqual([]);
+    expect(scanSubagentTranscriptForLlmUsage({ kind: 'subagent_end', transcriptPath: child,
+      agentTranscriptPath: child, meta: { harness: 'claude-code', harness_agent_id: 'sub-1' } })).toEqual([]);
   });
 
   it('bounds the persisted emittedLlmMessageIds list', () => {

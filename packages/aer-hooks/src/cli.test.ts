@@ -336,6 +336,32 @@ describe('aer-hook Claude Code transcript llm usage', () => {
     expect(llm!.payload).toMatchObject({ model: 'claude-opus-4-8', provider: 'anthropic', input_tokens: 12, output_tokens: 340 });
   });
 
+  it('SubagentStop reads its own transcript, attributes usage by observed agent_id, and deduplicates a repeat', async () => {
+    const lead = path.join(transcriptDir, 'lead.jsonl');
+    const child = path.join(transcriptDir, 'subagents', 'agent-sub-1.jsonl');
+    fs.mkdirSync(path.dirname(child));
+    fs.writeFileSync(lead, assistantLine('lead-msg', 'lead-row', 'claude-sonnet-4-8', 2, 3) + '\n'
+      + assistantLine('child-msg', 'sidechain-row', 'claude-opus-4-8', 7, 11) + '\n');
+    fs.writeFileSync(child, assistantLine('child-msg', 'child-row', 'claude-opus-4-8', 7, 11) + '\n');
+    const sid = 'harness-with-child';
+    const fire = (payload: Record<string, unknown>) => runHook(['--harness', 'claude-code'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify(payload),
+    });
+    await fire({ hook_event_name: 'SessionStart', session_id: sid, transcript_path: lead });
+    const stop = { hook_event_name: 'SubagentStop', session_id: sid, transcript_path: lead,
+      agent_transcript_path: child, agent_id: 'sub-1', agent_type: 'Explore' };
+    await fire(stop);
+    await fire(stop);
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(2);
+    expect(usage.find((e) => e.payload['model'] === 'claude-opus-4-8')?.payload).toMatchObject({
+      harness_agent_id: 'sub-1', input_tokens: 7, output_tokens: 11,
+    });
+    expect(usage.find((e) => e.payload['model'] === 'claude-sonnet-4-8')?.payload['harness_agent_id']).toBeUndefined();
+    expect(JSON.stringify(postedEvents)).not.toContain(child);
+    expect(JSON.stringify(postedEvents)).not.toContain('SECRET-ASSISTANT-TEXT');
+  });
+
   it('never puts the transcript assistant text on the wire', async () => {
     const transcriptPath = path.join(transcriptDir, 't.jsonl');
     fs.writeFileSync(transcriptPath, assistantLine('msg_1', 'a1') + '\n');

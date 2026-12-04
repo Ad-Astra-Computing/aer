@@ -94,6 +94,9 @@ export interface HookEvent {
    * and never read for anything but the two harnesses' own usage records.
    */
   transcriptPath?: string | undefined;
+  /** Claude Code SubagentStop's dedicated transcript. Local-only; paired
+   * with the hook's observed agent_id when deriving per-subagent usage. */
+  agentTranscriptPath?: string | undefined;
   /**
    * Harness metadata for the emitted payload. Only identifier-shaped values
    * that the ingest allowlist stores ever land here; see `identifier`.
@@ -414,6 +417,10 @@ export function normalizeClaudeCode(payload: unknown, lifecycle: Lifecycle = 1):
   // open the transcript for reading, never put on the wire.
   const transcriptPath = asString(p['transcript_path']);
   if (transcriptPath !== undefined) event.transcriptPath = transcriptPath;
+  if (kind === 'subagent_end') {
+    const agentTranscriptPath = asString(p['agent_transcript_path']);
+    if (agentTranscriptPath !== undefined) event.agentTranscriptPath = agentTranscriptPath;
+  }
   const meta = commonMeta(p, 'claude-code', kind);
   // Reasoning effort is a Claude Code field and rides in a nested object. It
   // is recorded wherever it appears rather than held back because the other

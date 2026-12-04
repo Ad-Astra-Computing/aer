@@ -52,13 +52,14 @@ function deterministicEventId(sessionRef: string, messageId: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-function toPayload(usage: LlmUsageEvent, sessionRef: string | undefined): Record<string, unknown> {
+function toPayload(usage: LlmUsageEvent, sessionRef: string | undefined, harnessAgentId?: string): Record<string, unknown> {
   const payload: Record<string, unknown> = { model: usage.model, ok: true, source: 'harness_transcript' };
   if (usage.provider !== undefined) payload['provider'] = usage.provider;
   if (usage.inputTokens !== undefined) payload['input_tokens'] = usage.inputTokens;
   if (usage.outputTokens !== undefined) payload['output_tokens'] = usage.outputTokens;
   if (sessionRef !== undefined) payload['session_ref'] = sessionRef;
   if (usage.agentType !== undefined) payload['agent_type'] = usage.agentType;
+  if (harnessAgentId !== undefined) payload['harness_agent_id'] = harnessAgentId;
   return payload;
 }
 
@@ -103,12 +104,25 @@ export function scanTranscriptForLlmUsage(event: HookEvent, prior: TranscriptUsa
   }
 }
 
+/** Claude Code documents agent_transcript_path as the subagent's own file on
+ * SubagentStop. Scan it separately so the lead transcript cursor remains
+ * untouched. The explicit hook agent_id is required for attribution. */
+export function scanSubagentTranscriptForLlmUsage(event: HookEvent): LlmUsageEvent[] {
+  const agentId = event.meta?.['harness_agent_id'];
+  if (event.kind !== 'subagent_end' || event.meta?.['harness'] !== 'claude-code'
+    || typeof agentId !== 'string' || agentId.length === 0
+    || event.agentTranscriptPath === undefined
+    || event.agentTranscriptPath === event.transcriptPath) return [];
+  const childEvent: HookEvent = { ...event, transcriptPath: event.agentTranscriptPath };
+  return scanTranscriptForLlmUsage(childEvent, {}).events;
+}
+
 /** Emit already-scanned usage events through the sink. Never throws. */
-export function emitLlmUsageEvents(events: LlmUsageEvent[], sink: EventSink, sessionRef: string | undefined): number {
+export function emitLlmUsageEvents(events: LlmUsageEvent[], sink: EventSink, sessionRef: string | undefined, harnessAgentId?: string): number {
   let emitted = 0;
   try {
     for (const usage of events) {
-      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef));
+      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, harnessAgentId));
       const eventId = deterministicEventId(sessionRef ?? usage.messageId, usage.messageId);
       void sink.emit('llm.completed', payload, eventId);
       emitted += 1;
