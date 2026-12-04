@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.2
+
+### Patch Changes
+
+- [`2fcb011`](https://github.com/Ad-Astra-Computing/aer/commit/2fcb011a00271153b34c0fced54ef226bd05bf92) - Honor an environment-scoped policy only for the environment that opens the
+  session. If a scoped block policy arrives without a configured environment
+  identity, refuse calls rather than apply it to an unknown scope. Keep wildcard
+  matching aligned with the server for model names containing line breaks.
+- [`5df0f47`](https://github.com/Ad-Astra-Computing/aer/commit/5df0f479d2e4ac051afb87ea325d676126c58376) - Add an opt-in requirement for a governing usage policy before supported Node SDK calls are sent. Calls racing the first fetch now fail closed on missing, unavailable, invalid, or timed-out policy answers when enabled.
+
 ## 0.8.1
 
 ### Patch Changes
