@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+### Patch Changes
+
+- [`00c33ff`](https://github.com/Ad-Astra-Computing/aer/commit/00c33ffe1392971b71129e1e13e491255167a538) - Use strict Ed25519 verification in the documented browser fallback so small-order keys cannot validate arbitrary messages.
+
 ## 0.4.1
 
 ### Patch Changes
