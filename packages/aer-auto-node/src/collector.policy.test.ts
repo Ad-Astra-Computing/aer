@@ -93,14 +93,15 @@ describe('collector usage-policy enforcement', () => {
   it('requireUsagePolicy never dispatches when the HTTP policy contains malformed model rules', async () => {
     const original = vi.fn(async () => ({ model: 'm' }));
     const proto = fakeProto(original);
+    const agentId = '01950000-0000-7000-8000-000000000002';
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
-      policy_id: 'p', agent_id: 'agent-1', version: 1, mode: 'block',
+      policy_id: '01950000-0000-7000-8000-000000000001', agent_id: agentId, version: 1, mode: 'block',
       on_unavailable: 'fail_closed', llm: { denied_models: [42] },
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
     vi.stubGlobal('fetch', fetchImpl);
     try {
       const collector = createCollector(resolveConfig({
-        env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1', AER_REQUIRE_USAGE_POLICY: '1' },
+        env: { AER_API_KEY: 'k', AER_AGENT_ID: agentId, AER_REQUIRE_USAGE_POLICY: '1' },
       }), {
         transport: recordingTransport().transport, patchInstaller: false,
         adapterInstaller: adapterInstaller(proto), onError: () => undefined,

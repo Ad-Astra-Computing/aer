@@ -34,6 +34,8 @@ export interface FetchUsagePolicyOptions {
 }
 
 const VALID_MODES: readonly PolicyMode[] = ['off', 'report', 'block'];
+// Mirrors @aer/schemas Uuid: lowercase, hyphenated UUID wire fields.
+const UUID_LOWER = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type UsagePolicyOutcome =
   | { status: 'policy'; policy: UsagePolicy }
@@ -65,7 +67,7 @@ export async function fetchUsagePolicyOutcome(opts: FetchUsagePolicyOptions): Pr
     if (res.status === 404) return { status: 'none' };
     if (!res.ok) return { status: 'unavailable' };
     await assertUncompressed(res);
-    const policy = parsePolicy((await res.json()) as unknown);
+    const policy = parsePolicy((await res.json()) as unknown, agentId);
     return policy ? { status: 'policy', policy } : { status: 'unavailable' };
   } catch {
     return { status: 'unavailable' };
@@ -83,12 +85,15 @@ export async function fetchUsagePolicy(opts: FetchUsagePolicyOptions): Promise<U
   return out.status === 'policy' ? out.policy : null;
 }
 
-function parsePolicy(json: unknown): UsagePolicy | null {
+function parsePolicy(json: unknown, requestedAgentId: string): UsagePolicy | null {
   if (!json || typeof json !== 'object') return null;
   const o = json as Record<string, unknown>;
   const policyId = o['policy_id'];
+  const agentId = o['agent_id'];
   const version = o['version'];
-  if (typeof policyId !== 'string' || policyId.length === 0 || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return null;
+  if (typeof policyId !== 'string' || !UUID_LOWER.test(policyId) ||
+      typeof agentId !== 'string' || !UUID_LOWER.test(agentId) || agentId !== requestedAgentId ||
+      typeof version !== 'number' || !Number.isSafeInteger(version) || version < 1) return null;
   // Unknown modes cannot be interpreted as a less restrictive policy.
   const rawMode = o['mode'];
   if (!VALID_MODES.includes(rawMode as PolicyMode)) return null;
@@ -115,7 +120,7 @@ function parseScope(raw: unknown): UsagePolicy['scope'] | null {
   const scope = raw as Record<string, unknown>;
   const environmentId = scope['environment_id'];
   if (environmentId === undefined && Object.keys(scope).length === 0) return {};
-  if (typeof environmentId !== 'string' || environmentId.length === 0 || Object.keys(scope).length !== 1) return null;
+  if (typeof environmentId !== 'string' || !UUID_LOWER.test(environmentId) || Object.keys(scope).length !== 1) return null;
   return { environment_id: environmentId };
 }
 
