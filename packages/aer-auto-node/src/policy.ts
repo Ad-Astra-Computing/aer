@@ -56,9 +56,8 @@ export interface AerPolicyErrorFields {
 }
 
 /**
- * Thrown by the wrapped LLM `create` in BLOCK mode, before the SDK call happens,
- * when a call violates the policy. This is the ONLY case policy enforcement
- * throws into the host: every other enforcement path is fail-open.
+ * Thrown by the wrapped LLM `create` before a blocked SDK call. This includes
+ * BLOCK-mode violations and the opt-in requirement for a governing policy.
  */
 export class AerPolicyError extends Error {
   readonly rule: PolicyRule;
@@ -160,6 +159,11 @@ export class PolicyEnforcer {
   /** True when a governing policy is present and its mode is report or block. */
   get active(): boolean {
     return this.policy !== null;
+  }
+
+  /** A scoped policy is usable only when this session has an environment identity. */
+  get scopeResolved(): boolean {
+    return !this.scopeUnknown;
   }
 
   get policyId(): string {

@@ -43,6 +43,8 @@ const PRINCIPAL_KINDS: readonly PrincipalKind[] = ['user', 'service', 'ci'];
 
 export interface AerAutoConfig {
   disabled: boolean;
+  /** Require an effective usage policy before supported Node SDK calls are sent. */
+  requireUsagePolicy: boolean;
   tenantId?: string | undefined;
   agentId?: string | undefined;
   envId?: string | undefined;
@@ -189,6 +191,7 @@ export function resolveConfig(opts: ResolveOptions = {}): AerAutoConfig {
 
   return {
     disabled: asBool(env['AER_DISABLE'], false),
+    requireUsagePolicy: asBool(env['AER_REQUIRE_USAGE_POLICY'], asBool(file['require_usage_policy'], false)),
     tenantId: asString(env['AER_TENANT_ID']) ?? asString(file['tenant_id']),
     agentId: asString(env['AER_AGENT_ID']) ?? asString(file['agent_id']),
     envId: asString(env['AER_ENV_ID']) ?? asString(file['env_id']),
