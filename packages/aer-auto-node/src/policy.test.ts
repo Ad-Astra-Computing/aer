@@ -37,6 +37,9 @@ describe('matchModel', () => {
   it('a bare * matches anything', () => {
     expect(matchModel(['*'], 'anything-at-all')).toBe(true);
     expect(matchModel(['*'], '')).toBe(true);
+    expect(matchModel(['*'], 'line-one\nline-two')).toBe(true);
+    expect(enforcer(policy({ llm: { denied_models: ['*'] } })).beforeCall('line-one\nline-two').block)
+      .toMatchObject({ rule: 'model_denied' });
   });
 
   it('empty patterns never match', () => {
@@ -85,6 +88,13 @@ describe('PolicyEnforcer.beforeCall: model rules', () => {
     const p = policy({ scope: { environment_id: 'env-a' }, llm: { denied_models: ['*'] } });
     expect(new PolicyEnforcer(p).beforeCall('gpt-4o').block)
       .toMatchObject({ rule: 'policy_unavailable', action: 'block' });
+  });
+
+  it('does not apply an unknown-scoped token budget in report mode', () => {
+    const p = policy({ mode: 'report', scope: { environment_id: 'env-a' }, llm: { max_tokens_per_session: 1 } });
+    const e = new PolicyEnforcer(p);
+    expect(e.beforeCall('gpt-4o').violations).toEqual([{ rule: 'policy_unavailable', action: 'report', model: 'gpt-4o' }]);
+    expect(e.afterCall(5, 5)).toEqual([]);
   });
 
   it('block mode: denied model returns a blocking violation', () => {

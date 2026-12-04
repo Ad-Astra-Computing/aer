@@ -110,8 +110,8 @@ export function matchModel(patterns: string[], model: string): boolean {
   return false;
 }
 
-// Keep the same linear matcher as the control plane. A regex compiled from
-// many stars can backtrack for a long time on an attacker-controlled pattern.
+// Keep the same linear matcher as the control plane. A star covers every code
+// unit, including line breaks, without regular-expression backtracking.
 function matchesPattern(pattern: string, model: string): boolean {
   const p = pattern.toLowerCase();
   const s = model.toLowerCase();
@@ -231,7 +231,7 @@ export class PolicyEnforcer {
    */
   afterCall(inputTokens?: number, outputTokens?: number): PolicyViolation[] {
     const policy = this.policy;
-    if (!policy) return [];
+    if (!policy || this.scopeUnknown) return [];
     const llm = policy.llm ?? {};
     const maxTokens = llm.max_tokens_per_session;
     const add = (safeCount(inputTokens)) + (safeCount(outputTokens));
