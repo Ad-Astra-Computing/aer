@@ -19,6 +19,7 @@ export interface LlmUsageEvent {
   timestamp?: string;
   agentType?: string;
   isSidechain?: boolean;
+  harnessAgentId?: string;
 }
 
 export interface TranscriptTailState {
@@ -145,6 +146,13 @@ export function tailTranscript(state: TranscriptTailState): TranscriptTailResult
       const agentType = identifierField(entry['agentType']);
       if (agentType !== undefined) event.agentType = agentType;
       if (entry['isSidechain'] === true) event.isSidechain = true;
+      // Claude Code writes the subagent identifier on sidechain assistant
+      // entries. Only use it with the sidechain marker so a parent entry can
+      // never be assigned to a subagent lane by an incidental field.
+      if (event.isSidechain === true) {
+        const agentId = identifierField(entry['agentId']);
+        if (agentId !== undefined) event.harnessAgentId = agentId;
+      }
       byMessageId.set(messageId, event);
     }
 

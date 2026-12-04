@@ -88,6 +88,18 @@ describe('emitTranscriptLlmUsage', () => {
     expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
   });
 
+  it('attributes observed sidechain model usage to the matching subagent lane', () => {
+    const line = JSON.parse(assistantLine('msg_sub', 'a1')) as Record<string, unknown>;
+    line['isSidechain'] = true;
+    line['agentId'] = 'agent-42';
+    line['agentType'] = 'code-reviewer';
+    fs.writeFileSync(file, JSON.stringify(line) + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsage(toolEndEvent(file), sink, {}, 'hs-1');
+    expect(seen[0]!.payload).toMatchObject({ harness_agent_id: 'agent-42', agent_type: 'code-reviewer', model: 'claude-opus-4-8' });
+    expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
+  });
+
   it('gives every emitted event a deterministic id, stable across calls', () => {
     fs.writeFileSync(file, assistantLine('msg_1', 'a1') + '\n');
     const { sink, seen } = collectingSink();

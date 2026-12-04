@@ -140,6 +140,15 @@ describe('Claude Code metadata', () => {
     expect(toolCall.meta?.['agent_type']).toBe('Explore');
   });
 
+  it('scans the documented subagent transcript at SubagentStop', () => {
+    const e = normalizeClaudeCode({
+      hook_event_name: 'SubagentStop', session_id: 's1', agent_id: 'agent-42',
+      transcript_path: '/parent.jsonl', agent_transcript_path: '/subagent.jsonl',
+    }, 2);
+    expect(e.transcriptPath).toBe('/subagent.jsonl');
+    expect(e.meta?.['harness_agent_id']).toBe('agent-42');
+  });
+
   it('treats agent_type with no agent_id as the main thread, not a lane', () => {
     const e = normalizeClaudeCode({
       hook_event_name: 'PreToolUse', session_id: 's1', tool_name: 'Bash',

@@ -59,6 +59,7 @@ function toPayload(usage: LlmUsageEvent, sessionRef: string | undefined): Record
   if (usage.outputTokens !== undefined) payload['output_tokens'] = usage.outputTokens;
   if (sessionRef !== undefined) payload['session_ref'] = sessionRef;
   if (usage.agentType !== undefined) payload['agent_type'] = usage.agentType;
+  if (usage.harnessAgentId !== undefined) payload['harness_agent_id'] = usage.harnessAgentId;
   return payload;
 }
 
