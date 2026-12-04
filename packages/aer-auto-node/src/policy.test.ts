@@ -26,8 +26,12 @@ describe('matchModel', () => {
     expect(matchModel(['gpt-*-preview'], 'gpt-4o')).toBe(false);
   });
 
-  it('is case sensitive', () => {
-    expect(matchModel(['gpt-*'], 'GPT-4o')).toBe(false);
+  it('matches model names without case, as the server policy evaluator does', () => {
+    expect(matchModel(['gpt-*'], 'GPT-4o')).toBe(true);
+    expect(matchModel(['Claude-*'], 'claude-sonnet-4-5')).toBe(true);
+    expect(new PolicyEnforcer(policy({ llm: { allowed_models: ['Claude-*'] } })).beforeCall('claude-sonnet-4-5').block).toBeNull();
+    expect(new PolicyEnforcer(policy({ llm: { denied_models: ['GPT-*'] } })).beforeCall('gpt-4o').block)
+      .toMatchObject({ rule: 'model_denied' });
   });
 
   it('a bare * matches anything', () => {
@@ -43,6 +47,14 @@ describe('matchModel', () => {
     // A '.' in a pattern is a literal dot, not "any char".
     expect(matchModel(['a.b'], 'axb')).toBe(false);
     expect(matchModel(['a.b'], 'a.b')).toBe(true);
+  });
+
+  it('handles a policy pattern with many stars in linear time', () => {
+    const pattern = '*a'.repeat(100) + 'b';
+    const model = 'a'.repeat(200);
+    const start = performance.now();
+    expect(matchModel([pattern], model)).toBe(false);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });
 

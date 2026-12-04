@@ -355,7 +355,7 @@ previous answer until the refresh arrives; sessions after it get the new one.
 With the default process strategy there is one session per process, so a
 changed policy takes effect when the process next starts. With the task and
 server strategies it takes effect in sessions that start after the refresh.
-A policy can allow or deny models by glob (`gpt-*`, `*-vision`) and cap the calls
+A policy can allow or deny models by case-insensitive glob (`gpt-*`, `*-vision`) and cap the calls
 and tokens per session. It runs in one of three modes:
 
 - **off**: no enforcement.

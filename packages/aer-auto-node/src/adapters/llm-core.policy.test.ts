@@ -40,6 +40,18 @@ function policyOpt(events: CollectorEvent[], p: UsagePolicy | null) {
 }
 
 describe('wrapCreate policy enforcement: block mode', () => {
+  it('uses server-equivalent case-insensitive model rules before dispatch', async () => {
+    const { capture, events } = capt();
+    const original = vi.fn(async () => ({ model: 'claude-sonnet-4-5', usage: { in: 1, out: 1 } }));
+    const opt = policyOpt(events, policy({ llm: { allowed_models: ['Claude-*'], denied_models: ['CLAUDE-OPUS-*'] } }));
+    const wrapped = wrapCreate(original, cfg, capture, undefined, opt);
+
+    await expect(wrapped({ model: 'claude-sonnet-4-5' })).resolves.toBeDefined();
+    expect(original).toHaveBeenCalledTimes(1);
+    expect(() => wrapped({ model: 'claude-opus-4' })).toThrow(AerPolicyError);
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
   it('throws AerPolicyError BEFORE calling original for a denied model and emits policy.violation', async () => {
     const { capture, events } = capt();
     const original = vi.fn(async () => ({ model: 'gpt-4-vision', usage: { in: 1, out: 1 } }));
