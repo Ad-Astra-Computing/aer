@@ -6,6 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { proxyGuardSupported } from './matrix/lib/proc.mjs';
 import { createRegistry, runSuites } from './matrix/lib/harness.mjs';
+import { shortTmp } from './matrix/lib/hooks-e2e.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 test('the network guard needs Node 24.5 or 22.21 and later, never 23', () => {
   for (const v of ['v24.5.0', 'v24.19.0', 'v22.21.0', 'v22.22.1', 'v25.0.0', 'v26.1.0']) {
@@ -49,4 +53,20 @@ test('only the proxy guard warning is dropped from captured stderr', async () =>
   assert.equal(dropGuardWarning(guard + 'real line\n'), 'real line\n');
   assert.equal(dropGuardWarning('(node:1) [DEP0040] DeprecationWarning: x\n'), '(node:1) [DEP0040] DeprecationWarning: x\n');
   assert.equal(dropGuardWarning('no warning\n'), 'no warning\n');
+});
+
+test('short harness homes honor TMPDIR instead of filling /tmp', () => {
+  const base = mkdtempSync(join(tmpdir(), 'mx-base-'));
+  const previous = process.env.TMPDIR;
+  const cleanups = [];
+  try {
+    process.env.TMPDIR = base;
+    const home = shortTmp({ cleanup: (fn) => cleanups.push(fn), root: base }, 'mxcx-');
+    assert.ok(home.startsWith(`${base}/mxcx-`), home);
+  } finally {
+    for (const fn of cleanups.reverse()) fn();
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+    rmSync(base, { recursive: true, force: true });
+  }
 });
