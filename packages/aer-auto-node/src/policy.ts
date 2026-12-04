@@ -97,22 +97,35 @@ function policyMessage(f: AerPolicyErrorFields): string {
 }
 
 /**
- * Glob-ish model match. Case-sensitive exact match plus `*` wildcards, where a
+ * Glob-ish model match. Case-insensitive exact match plus `*` wildcards, where a
  * single `*` matches any run of characters (including empty). No other regex
  * metacharacters are honored: everything else is matched literally. Empty
  * pattern list => no match.
  */
 export function matchModel(patterns: string[], model: string): boolean {
   for (const pattern of patterns) {
-    if (globToRegExp(pattern).test(model)) return true;
+    if (matchesPattern(pattern, model)) return true;
   }
   return false;
 }
 
-function globToRegExp(pattern: string): RegExp {
-  // Escape every regex metachar, then turn the escaped '*' back into '.*'.
-  const escaped = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\*/g, '.*');
-  return new RegExp(`^${escaped}$`);
+// Keep the same linear matcher as the control plane. A regex compiled from
+// many stars can backtrack for a long time on an attacker-controlled pattern.
+function matchesPattern(pattern: string, model: string): boolean {
+  const p = pattern.toLowerCase();
+  const s = model.toLowerCase();
+  let pi = 0;
+  let si = 0;
+  let star = -1;
+  let mark = 0;
+  while (si < s.length) {
+    if (pi < p.length && p[pi] !== '*' && p[pi] === s[si]) { pi++; si++; }
+    else if (pi < p.length && p[pi] === '*') { star = pi++; mark = si; }
+    else if (star >= 0) { pi = star + 1; si = ++mark; }
+    else return false;
+  }
+  while (p[pi] === '*') pi++;
+  return pi === p.length;
 }
 
 /**
