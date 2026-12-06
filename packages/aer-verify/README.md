@@ -87,6 +87,10 @@ shape fails canonicalization and comes back as a normal `ok:false` result with
 Older Safari lacks Web Crypto Ed25519. Inject a fallback (this package stays
 dependency-free):
 
+The verifier rejects malformed and small-order public keys before calling any
+injected callback, including for the anchor's DSSE signature. The callback
+must still perform Ed25519 signature verification.
+
 ```ts
 import * as ed from '@noble/ed25519';
 await verifyAerBundle(bundle, {

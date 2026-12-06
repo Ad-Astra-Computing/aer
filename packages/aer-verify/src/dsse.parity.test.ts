@@ -40,6 +40,19 @@ describe('verifyDsseEnvelope + decodeAttestation against a generator-built envel
     expect(decodeAttestation(envelope)).toEqual(attestation);
   });
 
+  it('rejects an identity-point anchor signature before a permissive callback', async () => {
+    const identity = new Uint8Array(32);
+    identity[0] = 1;
+    const envelope = {
+      payloadType: 'application/vnd.aer.attestation+json',
+      payload: btoa('{}'),
+      signatures: [{ sig: btoa(String.fromCharCode(...new Uint8Array(64))) }],
+    };
+    let calls = 0;
+    expect(await verifyDsseEnvelope(envelope, identity, async () => { calls++; return true; })).toBe(false);
+    expect(calls).toBe(0);
+  });
+
   it('rejects an envelope signed by a different key', async () => {
     const signer = createInMemorySigner();
     const other = createInMemorySigner();
