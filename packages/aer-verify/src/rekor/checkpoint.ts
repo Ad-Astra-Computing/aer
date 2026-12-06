@@ -14,7 +14,7 @@
 
 import { base64ToBytes, bytesToHex, timingSafeEqual } from '../bytes.js';
 import { subtleP256Verify } from './ecdsa.js';
-import type { Ed25519Verify } from '../keys.js';
+import { verifyEd25519Strict, type Ed25519Verify } from '../keys.js';
 
 export interface CheckpointNote {
   /** Full first line, e.g. "rekor.sigstore.dev - 1193050959916656506". */
@@ -124,7 +124,7 @@ export async function verifyCheckpoint(
         // An Ed25519 note key is stored raw (32 bytes) inside the SPKI; the verify
         // seam takes the raw key, so strip the 12-byte RFC 8410 SPKI prefix.
         const raw = key.spki.length === 44 ? key.spki.subarray(12) : key.spki;
-        ok = await ed25519Verify(raw, parsed.signedBody, sig.signature);
+        ok = await verifyEd25519Strict(raw, parsed.signedBody, sig.signature, ed25519Verify);
       }
       if (ok) return { valid: true, ...base, signedBy: key.name };
     }

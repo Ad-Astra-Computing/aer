@@ -88,7 +88,7 @@ Older Safari lacks Web Crypto Ed25519. Inject a fallback (this package stays
 dependency-free):
 
 The verifier rejects malformed and small-order public keys before calling any
-injected callback, including for the anchor's DSSE signature. The callback
+injected callback, including for the anchor's DSSE and Ed25519 checkpoint signatures. The callback
 must still perform Ed25519 signature verification.
 
 ```ts
