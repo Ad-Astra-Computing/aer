@@ -143,6 +143,48 @@ describe('OpenAI Responses policy coverage', () => {
     expect(events.find((e) => e.event_type === 'llm.completed')?.payload['response_tag']).toBe(responseTag(key, 'secret answer'));
     expect(JSON.stringify(events)).not.toContain('secret');
   });
+
+  it('records a resolved failed Responses object as an error, without an answer tag', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const wrapped = wrapCreate(async () => ({ status: 'failed', model: 'gpt-4o', output: [], error: { message: 'secret' } }),
+      openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    await wrapped({ model: 'gpt-4o', input: 'secret prompt' });
+    await Promise.resolve();
+    expect(events.find((e) => e.event_type === 'llm.completed')?.payload).toMatchObject({ ok: false, outcome: 'error', response_captured: false });
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('commits streamed function arguments from the done event, with no argument body in events', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const stream = { async *[Symbol.asyncIterator]() {
+      yield { type: 'response.output_item.added', item: { type: 'function_call', id: 'item-1', name: 'lookup' } };
+      yield { type: 'response.function_call_arguments.delta', item_id: 'item-1', delta: '{"q":' };
+      yield { type: 'response.function_call_arguments.done', item_id: 'item-1', arguments: '{"q":"secret"}' };
+      yield { type: 'response.completed', response: { model: 'gpt-4o', usage: { input_tokens: 1, output_tokens: 2 }, output: [] } };
+    } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'prompt', stream: true })) { /* consume */ }
+    const selected = events.find((e) => e.event_type === 'tool.selected');
+    expect(selected?.payload['tool_args_tag']).toBe(toolArgsTag(key, 'lookup', '{"q":"secret"}'));
+    expect(selected?.payload['request_ref']).toBe(events.find((e) => e.event_type === 'llm.requested')?.payload['request_ref']);
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('marks a host-abandoned stream partial and never commits partial response text', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const stream = { async *[Symbol.asyncIterator]() {
+      yield { type: 'response.output_text.delta', delta: 'private fragment' };
+      yield { type: 'response.completed', response: { model: 'gpt-4o', output: [] } };
+    } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'prompt', stream: true })) break;
+    const completed = events.find((e) => e.event_type === 'llm.completed')?.payload;
+    expect(completed).toMatchObject({ ok: false, outcome: 'partial', response_captured: false });
+    expect(completed?.['response_tag']).toBeUndefined();
+  });
 });
 
 describe('anthropicConfig extractors', () => {

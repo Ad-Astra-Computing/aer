@@ -147,6 +147,9 @@ export const openaiResponsesConfig: ProviderConfig = {
   provider: 'openai',
   stainlessClient: true,
   extractRequest: openaiConfig.extractRequest,
+  isFailedResponse(response) {
+    return (response as { status?: unknown } | null)?.status === 'failed';
+  },
   extractResponseText(response) {
     const output = (response as { output?: unknown } | null)?.output;
     if (!Array.isArray(output)) return null;
@@ -223,8 +226,31 @@ export const openaiResponsesConfig: ProviderConfig = {
       if (meta.stop_reason) acc.stop_reason = meta.stop_reason;
       for (const name of meta.tool_names) if (!acc.tool_names.includes(name)) acc.tool_names.push(name);
     } else if (c.type === 'response.output_item.added') {
-      const item = (chunk as { item?: { type?: unknown; name?: unknown } }).item;
-      if (item?.type === 'function_call' && typeof item.name === 'string' && !acc.tool_names.includes(item.name)) acc.tool_names.push(item.name);
+      const item = (chunk as { item?: { type?: unknown; id?: unknown; name?: unknown } }).item;
+      if (item?.type === 'function_call' && typeof item.name === 'string') {
+        if (!acc.tool_names.includes(item.name)) acc.tool_names.push(item.name);
+        if (typeof item.id === 'string') (acc._toolNamesByItemId ??= new Map()).set(item.id, item.name);
+      }
+    }
+  },
+  extractStreamToolCalls(chunk, acc) {
+    const c = chunk as { type?: unknown; item_id?: unknown; arguments?: unknown; response?: { output?: unknown } } | null;
+    if (!c || typeof c !== 'object') return;
+    const add = (id: string, name: string, args: unknown): void => {
+      const ids = (acc._commitToolCallIds ??= new Set());
+      if (ids.has(id)) return;
+      ids.add(id);
+      (acc._commitToolCalls ??= []).push({ name, args });
+    };
+    if (c.type === 'response.function_call_arguments.done' && typeof c.item_id === 'string' && typeof c.arguments === 'string') {
+      const name = acc._toolNamesByItemId?.get(c.item_id);
+      if (name) add(c.item_id, name, c.arguments);
+    } else if (c.type === 'response.completed' && Array.isArray(c.response?.output)) {
+      for (const [index, item] of c.response.output.entries()) {
+        if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'function_call') continue;
+        const call = item as { id?: unknown; name?: unknown; arguments?: unknown };
+        if (typeof call.name === 'string' && typeof call.arguments === 'string') add(typeof call.id === 'string' ? call.id : `index:${index}`, call.name, call.arguments);
+      }
     }
   },
 };
