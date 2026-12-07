@@ -337,7 +337,9 @@ aborts it if the body throws.
 ## Usage policies
 
 When an operator has set a usage policy for the agent (via the control plane), the
-collector enforces it against every LLM call. When an API key and an agent id
+collector enforces it on LLM calls made through the supported SDKs and provider
+packages listed above. Calls through an uninstrumented provider are not governed
+by this policy. When an API key and an agent id
 are configured, it fetches that agent's policy as soon as the collector starts.
 A session for any other agent (`withAerSession({ agentId })`) fetches its
 agent's policy when the first such session starts. The answer is kept per
