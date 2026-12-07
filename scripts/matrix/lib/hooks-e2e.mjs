@@ -3,7 +3,7 @@
  * hooks installed: the credential file, the installer run, and the questions
  * every one of them asks of the sink afterwards.
  */
-import { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, existsSync, chmodSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, existsSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { delay } from './proc.mjs';
@@ -112,7 +112,9 @@ export function shortTmp(c, prefix = 'mx-') {
   const override = process.env.MX_SHORT_TMP;
   const base = override && override.length <= 24 && existsSync(override)
     ? override : existsSync('/tmp') ? '/tmp' : dirname(c.root);
-  const dir = mkdtempSync(join(base, prefix));
+  // Return the canonical path: /proc/<pid>/cwd resolves symlinks, and the
+  // Codex daemon cleanup matches that path to end child processes.
+  const dir = mkdtempSync(join(realpathSync(base), prefix));
   c.cleanup(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
