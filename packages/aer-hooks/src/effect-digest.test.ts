@@ -37,8 +37,9 @@ describe('findWorkspaceRoot', () => {
   });
 
   it('falls back to cwd when no .git is found', () => {
-    const lonely = path.join(dir, 'lonely');
-    fs.mkdirSync(lonely, { recursive: true });
+    // An agent host may itself have $HOME/.git; use a synthetic absolute path
+    // so the fallback is independent of the machine's Git directories.
+    const lonely = path.join(path.parse(dir).root, '__aer_no_git__', 'lonely');
     expect(findWorkspaceRoot(lonely)).toBe(lonely);
   });
 

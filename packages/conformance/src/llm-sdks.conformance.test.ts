@@ -31,7 +31,9 @@ beforeAll(async () => {
       if (req.url?.endsWith('/usage-policy')) {
         if (req.url.includes('0000000000aa')) {
           res.end(JSON.stringify({
-            policy_id: 'conformance-policy', version: 1, mode: 'block', on_unavailable: 'fail_open',
+            policy_id: '01950000-0000-7000-8000-0000000000ab',
+            agent_id: '01950000-0000-7000-8000-0000000000aa',
+            version: 1, mode: 'block', on_unavailable: 'fail_open',
             llm: { max_tokens_per_session: 5 },
           }));
         } else {

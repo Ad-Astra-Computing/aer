@@ -316,12 +316,12 @@ export default function register(registry, env) {
     const childId = randomUUID();
     const otherEnv = randomUUID();
     sink.policies.set(ids.agent_id, {
-      policy_id: randomUUID(), version: 1, mode: 'block', on_unavailable: 'fail_open',
+      policy_id: randomUUID(), agent_id: ids.agent_id, version: 1, mode: 'block', on_unavailable: 'fail_open',
       scope: { environment_id: ids.env_id },
       llm: { denied_models: ['GPT-*'], max_calls_per_session: 1 },
     });
     sink.policies.set(childId, {
-      policy_id: randomUUID(), version: 1, mode: 'block', on_unavailable: 'fail_open',
+      policy_id: randomUUID(), agent_id: childId, version: 1, mode: 'block', on_unavailable: 'fail_open',
       scope: { environment_id: otherEnv },
       llm: { denied_models: ['CLAUDE-*'] },
     });
@@ -381,7 +381,7 @@ export default function register(registry, env) {
     const ids = IDS();
     const policyId = randomUUID();
     sink.policies.set(ids.agent_id, {
-      policy_id: policyId, version: 1, mode: 'block', on_unavailable: 'fail_open',
+      policy_id: policyId, agent_id: ids.agent_id, version: 1, mode: 'block', on_unavailable: 'fail_open',
       llm: { max_tokens_per_session: 5 },
     });
     const r = await runWorkload(c, {
