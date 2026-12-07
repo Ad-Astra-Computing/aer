@@ -4,7 +4,7 @@
 // plaintext.
 
 import { compareBundles, builtinTrustRoot, type CompareBundlesResult } from '@adastracomputing/aer-verify';
-import { verifyBundleSignature, assertUncompressed, type BundleSignatureResult } from './verify.js';
+import { verifyBundleSignature, fetchUncompressed, type BundleSignatureResult } from './verify.js';
 
 export interface ParsedCompareArgs {
   aerA?: string;
@@ -87,9 +87,8 @@ async function loadBundle(
     throw new Error('AER_BASE_URL is required to fetch a bundle by id; use --bundle-a/--bundle-b for a fully offline comparison.');
   }
   const base = opts.baseUrl.replace(/\/$/, '');
-  const res = await fetchImpl(`${base}/v1/aers/${encodeURIComponent(id)}/bundle`);
+  const res = await fetchUncompressed(fetchImpl, `${base}/v1/aers/${encodeURIComponent(id)}/bundle`);
   if (!res.ok) throw new Error(`failed to fetch bundle ${id}: ${res.status}`);
-  await assertUncompressed(res);
   return (await res.json()) as Record<string, unknown>;
 }
 

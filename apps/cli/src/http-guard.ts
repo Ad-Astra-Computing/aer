@@ -13,3 +13,12 @@ export async function assertUncompressed(res: Response): Promise<void> {
     throw new Error(`refusing a response compressed as '${enc}' (CVE-2026-111497)`);
   }
 }
+
+/** Ask intermediaries for the uncompressed representation, then still refuse
+ * compression if a server ignores the request. The response guard remains the
+ * security boundary; the header keeps ordinary Cloudflare responses usable. */
+export async function fetchUncompressed(fetchImpl: typeof fetch, url: string): Promise<Response> {
+  const res = await fetchImpl(url, { headers: { 'accept-encoding': 'identity' } });
+  await assertUncompressed(res);
+  return res;
+}
