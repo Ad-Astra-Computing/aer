@@ -112,9 +112,7 @@ export function shortTmp(c, prefix = 'mx-') {
   const override = process.env.MX_SHORT_TMP;
   const base = override && override.length <= 24 && existsSync(override)
     ? override : existsSync('/tmp') ? '/tmp' : dirname(c.root);
-  // Return the canonical path: /proc/<pid>/cwd resolves symlinks, and the
-  // Codex daemon cleanup matches that path to end child processes.
-  const dir = mkdtempSync(join(realpathSync(base), prefix));
+  const dir = mkdtempSync(join(base, prefix));
   c.cleanup(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -147,12 +145,16 @@ export function killByMarker(marker) {
  */
 export function killByCwd(dir) {
   if (!dir || dir.length < 12 || !existsSync('/proc')) return 0;
+  // Keep the short symlink path as HOME for Unix sockets, but compare the
+  // resolved directory because /proc/<pid>/cwd resolves symlinks.
+  let cwdRoot;
+  try { cwdRoot = realpathSync(dir); } catch { return 0; }
   let n = 0;
   for (const pid of readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
     if (Number(pid) === process.pid) continue;
     try {
       const cwd = readlinkSync(join('/proc', pid, 'cwd'));
-      if (cwd !== dir && !cwd.startsWith(`${dir}/`)) continue;
+      if (cwd !== cwdRoot && !cwd.startsWith(`${cwdRoot}/`)) continue;
       process.kill(Number(pid), 'SIGKILL');
       n += 1;
     } catch { /* gone or not ours */ }
