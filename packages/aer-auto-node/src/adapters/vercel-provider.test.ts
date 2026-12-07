@@ -264,4 +264,14 @@ describe('usage policy at the provider layer', () => {
     await drain(result['stream'] as ReadableStream<unknown>);
     expect(emitted).toEqual(['policy.violation:token_budget']);
   });
+
+  it('refuses a later provider call after a streamed response exceeds the token budget', async () => {
+    const { capture } = recorder();
+    const option = { enforcer: policyOf('block', { max_tokens_per_session: 5 }), emit: () => undefined };
+    const model = new FakeModel();
+    const stream = await wrap(model, 'doStream', capture, option)({});
+    await drain(stream['stream'] as ReadableStream<unknown>);
+    expect(() => wrap(model, 'doGenerate', capture, option)({})).toThrow(AerPolicyError);
+    expect(model.calls).toBe(1);
+  });
 });

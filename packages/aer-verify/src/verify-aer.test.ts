@@ -42,6 +42,32 @@ const BODY = {
 };
 
 describe('verifyAerBundle: signature path', () => {
+  it('rejects an identity-point key even when an injected verifier accepts the forged signature', async () => {
+    const identity = new Uint8Array(32);
+    identity[0] = 1;
+    const hash = hashBundleForSigning(BODY);
+    const forged = {
+      ...BODY,
+      integrity: {
+        hash,
+        signature: bytesToBase64(new Uint8Array(64)),
+        signing_key_id: signingKeyIdFromPublicKey(identity),
+      },
+    };
+    let calls = 0;
+    const result = await verifyAerBundle(forged, {
+      pinnedKeys: [{ signing_key_id: forged.integrity.signing_key_id, public_key_hex: bytesToHex(identity) }],
+      ed25519Verify: async () => { calls++; return true; },
+    });
+    expect(result.checks.hash_match).toBe(true);
+    expect(result.checks.key_id_binding).toBe(true);
+    expect(result.checks.key_pinned).toBe(true);
+    expect(result.checks.signature_valid).toBe(false);
+    expect(result.reasons).toContain(REASONS.SIGNATURE_INVALID);
+    expect(result.ok).toBe(false);
+    expect(calls).toBe(0);
+  });
+
   it('verifies a genuine bundle with the supplied public key', async () => {
     const signer = createInMemorySigner();
     const bundle = await signBundle(signer, BODY);

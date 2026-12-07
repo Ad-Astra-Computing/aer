@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { parseCheckpoint, verifyCheckpoint, keyHintHex, type CheckpointKey } from './checkpoint.js';
-import { base64ToBytes } from '../bytes.js';
+import { parseCheckpoint, verifyCheckpoint, keyHint, keyHintHex, type CheckpointKey } from './checkpoint.js';
+import { base64ToBytes, bytesToBase64 } from '../bytes.js';
+import { rawEd25519ToSpki, subtleEd25519Verify } from '../keys.js';
+import { createInMemorySigner } from '@aer-oss/attestation-test-utils';
 import {
   REKOR_V1_SPKI_B64,
   REKOR_V1_NAME,
@@ -79,5 +81,35 @@ describe('Rekor checkpoint verification (production wire bytes)', () => {
   it('returns valid=false (no throw) on a structurally broken note', async () => {
     const res = await verifyCheckpoint('not a checkpoint', [rekorKey]);
     expect(res.valid).toBe(false);
+  });
+});
+
+describe('Ed25519 checkpoint callback boundary', () => {
+  async function noteFor(spki: Uint8Array, signature: Uint8Array): Promise<string> {
+    const body = 'example.test\n1\n' + bytesToBase64(new Uint8Array(32)) + '\n';
+    const hinted = new Uint8Array(4 + signature.length);
+    hinted.set(await keyHint(spki));
+    hinted.set(signature, 4);
+    return body + '\n— example.test ' + bytesToBase64(hinted) + '\n';
+  }
+
+  it('rejects an identity-point log key before a permissive callback', async () => {
+    const identity = new Uint8Array(32); identity[0] = 1;
+    const spki = rawEd25519ToSpki(identity);
+    const note = await noteFor(spki, new Uint8Array(64));
+    let calls = 0;
+    const result = await verifyCheckpoint(note, [{ name: 'example.test', spki, algorithm: 'ed25519' }],
+      async () => { calls++; return true; });
+    expect(result.valid).toBe(false);
+    expect(calls).toBe(0);
+  });
+
+  it('accepts an ordinary signed Ed25519 checkpoint', async () => {
+    const signer = createInMemorySigner();
+    const spki = rawEd25519ToSpki(signer.publicKey());
+    const body = 'example.test\n1\n' + bytesToBase64(new Uint8Array(32)) + '\n';
+    const note = await noteFor(spki, await signer.sign(new TextEncoder().encode(body)));
+    const result = await verifyCheckpoint(note, [{ name: 'example.test', spki, algorithm: 'ed25519' }], subtleEd25519Verify);
+    expect(result.valid).toBe(true);
   });
 });

@@ -40,6 +40,70 @@ function policy(over: Partial<UsagePolicy> = {}): UsagePolicy {
 }
 
 describe('collector usage-policy enforcement', () => {
+  it('keeps parent and child agent policies separate across real OpenAI and Anthropic adapters', async () => {
+    const openaiOriginal = vi.fn(async () => ({ model: 'GPT-4o', usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+    const anthropicOriginal = vi.fn(async () => ({ model: 'claude-sonnet-4', usage: { input_tokens: 1, output_tokens: 1 }, content: [] }));
+    const openai = fakeProto(openaiOriginal);
+    const anthropic = fakeProto(anthropicOriginal);
+    const fetcher = vi.fn(async ({ agentId }: { agentId?: string }) => policy({
+      policy_id: agentId === 'child-agent' ? 'child-policy' : 'parent-policy',
+      llm: { denied_models: agentId === 'child-agent' ? ['GPT-*'] : ['CLAUDE-*'] },
+    }));
+    const collector = createCollector(
+      resolveConfig({ env: { AER_API_KEY: 'k', AER_AGENT_ID: 'parent-agent' }, configFile: { session: { strategy: 'task' } } }),
+      {
+        transport: recordingTransport().transport,
+        patchInstaller: false,
+        adapterInstaller: (capture, adapters, policyOption) => installAdapters(capture, adapters, {
+          openai: { resolveProto: () => openai },
+          anthropic: { resolveProto: () => anthropic },
+        }, policyOption),
+        sessionTransportFactory: () => recordingTransport().transport,
+        policyFetcher: fetcher,
+      },
+    );
+    await new Promise((r) => setTimeout(r, 0));
+
+    await expect(collector.withSession({ agentId: 'parent-agent' }, async () =>
+      openai.create({ model: 'GPT-4o' }))).resolves.toBeDefined();
+    await expect(collector.withSession({ agentId: 'parent-agent' }, async () =>
+      anthropic.create({ model: 'claude-sonnet-4' }))).rejects.toMatchObject({ rule: 'model_denied', policyId: 'parent-policy' });
+    await collector.withSession({ agentId: 'child-agent' }, async () => undefined);
+    await new Promise((r) => setTimeout(r, 0));
+    await expect(collector.withSession({ agentId: 'child-agent' }, async () =>
+      openai.create({ model: 'GPT-4o' }))).rejects.toMatchObject({ rule: 'model_denied', policyId: 'child-policy' });
+    await expect(collector.withSession({ agentId: 'child-agent' }, async () =>
+      anthropic.create({ model: 'claude-sonnet-4' }))).resolves.toBeDefined();
+    expect(openaiOriginal).toHaveBeenCalledTimes(1);
+    expect(anthropicOriginal).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('enforces an environment-scoped policy only in its matching session environment', async () => {
+    const original = vi.fn(async () => ({ model: 'claude-sonnet-4', usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+    const proto = fakeProto(original);
+    const collector = createCollector(
+      resolveConfig({ env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1' }, configFile: { session: { strategy: 'task' } } }),
+      {
+        transport: recordingTransport().transport,
+        patchInstaller: false,
+        adapterInstaller: adapterInstaller(proto),
+        sessionTransportFactory: () => recordingTransport().transport,
+        policyFetcher: async () => policy({
+          mode: 'block', scope: { environment_id: 'environment-a' },
+          llm: { denied_models: ['claude-*'] },
+        }),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 0));
+
+    await expect(collector.withSession({ envId: 'environment-b' }, async () =>
+      proto.create({ model: 'claude-sonnet-4' }))).resolves.toBeDefined();
+    await expect(collector.withSession({ envId: 'environment-a' }, async () =>
+      proto.create({ model: 'claude-sonnet-4' }))).rejects.toMatchObject({ rule: 'model_denied' });
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ['missing (404)', async () => null],
     ['unavailable (network/401/5xx/malformed)', async () => { throw new Error('unavailable'); }],
@@ -288,6 +352,10 @@ describe('collector usage-policy enforcement', () => {
 
     const budget = emitted().find((e) => e.event_type === 'policy.violation');
     expect(budget?.payload).toMatchObject({ rule: 'token_budget', observed: 8, action: 'block' });
+    expect(() => proto.create({ model: 'gpt-4o' })).toThrow(AerPolicyError);
+    expect(original).toHaveBeenCalledTimes(1);
+    await collector.session.flush();
+    expect(emitted().filter((e) => e.event_type === 'policy.violation' && e.payload['rule'] === 'token_budget')).toHaveLength(2);
   });
 
   it('fetches the policy when the collector starts, so the first SDK call is governed', async () => {

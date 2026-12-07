@@ -100,6 +100,86 @@ describe('emitTranscriptLlmUsage', () => {
     expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
   });
 
+  it('separates an explicit lead row from two same-type children and an unmarked row', () => {
+    const row = (id: string, model: string, sidechain?: boolean, agentId?: string) => {
+      const line = JSON.parse(assistantLine(id, id)) as Record<string, unknown>;
+      (line['message'] as Record<string, unknown>)['model'] = model;
+      line['agentType'] = 'Explore';
+      if (sidechain !== undefined) line['isSidechain'] = sidechain;
+      if (agentId !== undefined) line['agentId'] = agentId;
+      return JSON.stringify(line);
+    };
+    fs.writeFileSync(file, [
+      row('lead', 'claude-lead', false),
+      row('child-a', 'claude-sonnet', true, 'child-a'),
+      row('child-b', 'claude-haiku', true, 'child-b'),
+      row('unknown', 'claude-unknown'),
+    ].join('\n') + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsage(toolEndEvent(file), sink, {}, 'hs-1');
+
+    expect(seen.map((e) => [e.payload['model'], e.payload['harness_agent_id'], e.payload['main_thread']])).toEqual([
+      ['claude-lead', undefined, true],
+      ['claude-sonnet', 'child-a', undefined],
+      ['claude-haiku', 'child-b', undefined],
+      ['claude-unknown', undefined, undefined],
+    ]);
+    for (const event of seen) {
+      expect(event.payload['agent_type']).toBe('Explore');
+      for (const key of Object.keys(event.payload)) expect(INGEST_PAYLOAD_KEYS.has(key)).toBe(true);
+    }
+  });
+
+  it('does not infer lead provenance from a dedicated child transcript', () => {
+    const line = JSON.parse(assistantLine('child', 'a1')) as Record<string, unknown>;
+    line['isSidechain'] = false;
+    fs.writeFileSync(file, JSON.stringify(line) + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsage({
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'child-a' },
+    }, sink, {}, 'hs-1');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.payload['main_thread']).toBeUndefined();
+  });
+
+  it('uses each stopped child ID for its separate transcript without merging same-type lanes', () => {
+    const secondFile = path.join(dir, 'child-b.jsonl');
+    const childRow = (id: string, model: string) => {
+      const line = JSON.parse(assistantLine(id, id)) as Record<string, unknown>;
+      (line['message'] as Record<string, unknown>)['model'] = model;
+      line['isSidechain'] = true;
+      line['agentType'] = 'Explore';
+      return JSON.stringify(line) + '\n';
+    };
+    fs.writeFileSync(file, childRow('msg_a', 'claude-sonnet'));
+    fs.writeFileSync(secondFile, childRow('msg_b', 'claude-haiku'));
+    const { sink, seen } = collectingSink();
+    for (const [transcriptPath, id] of [[file, 'child-a'], [secondFile, 'child-b']] as const) {
+      emitTranscriptLlmUsage({
+        kind: 'subagent_end', transcriptPath, separateAgentTranscript: true,
+        meta: { harness: 'claude-code', harness_agent_id: id, agent_type: 'Explore' },
+      }, sink, {}, 'hs-1');
+    }
+    expect(seen.map((e) => [e.payload['model'], e.payload['harness_agent_id'], e.payload['agent_type'], e.payload['main_thread']])).toEqual([
+      ['claude-sonnet', 'child-a', 'Explore', undefined],
+      ['claude-haiku', 'child-b', 'Explore', undefined],
+    ]);
+  });
+
+  it('keeps a separate sidechain transcript unattributed without a stopped child ID', () => {
+    const line = JSON.parse(assistantLine('msg_unknown', 'a1')) as Record<string, unknown>;
+    line['isSidechain'] = true;
+    fs.writeFileSync(file, JSON.stringify(line) + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsage({
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code' },
+    }, sink, {}, 'hs-1');
+    expect(seen[0]!.payload['harness_agent_id']).toBeUndefined();
+    expect(seen[0]!.payload['main_thread']).toBeUndefined();
+  });
+
   it('does not assign missing IDs in a mixed-agent transcript to the stopped agent', () => {
     const unknown = JSON.parse(assistantLine('msg_unknown', 'a1')) as Record<string, unknown>;
     unknown['isSidechain'] = true;

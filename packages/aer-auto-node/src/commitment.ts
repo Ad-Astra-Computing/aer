@@ -266,7 +266,7 @@ function partsOfContent(content: unknown): string[] | null {
       if (p && typeof p === 'object') {
         const t = (p as { type?: unknown }).type;
         const txt = (p as { text?: unknown }).text;
-        if ((t === 'text' || t === undefined) && typeof txt === 'string') parts.push(txt);
+        if ((t === 'text' || t === 'input_text' || t === undefined) && typeof txt === 'string') parts.push(txt);
       } else if (typeof p === 'string') {
         parts.push(p);
       }
@@ -337,7 +337,14 @@ export function canonicalizeRequest(provider: string, args: unknown[]): CanonReq
   if (!req || typeof req !== 'object') return null;
   if (provider !== 'openai' && provider !== 'anthropic') return null;
 
-  const norm = normalizeMessages(req['messages']);
+  // Responses API uses `input` plus optional top-level `instructions` rather
+  // than chat-completion `messages`. The wire tag binds the complete body,
+  // including non-text input items that aer-canon.v1 deliberately omits.
+  const isResponses = !('messages' in req) && ('input' in req || 'instructions' in req);
+  const input = req['input'];
+  const norm = isResponses
+    ? normalizeMessages(typeof input === 'string' ? [{ role: 'user', content: input }] : Array.isArray(input) ? input : [])
+    : normalizeMessages(req['messages']);
   if (!norm) return null;
 
   // Anthropic carries system at the top level (string or blocks). Messages carry
@@ -348,7 +355,9 @@ export function canonicalizeRequest(provider: string, args: unknown[]): CanonReq
     if (topParts !== null) system = topParts.filter((p) => p !== '');
   }
 
-  if (norm.messages.length === 0 && system.length === 0) return null;
+  if (isResponses && typeof req['instructions'] === 'string' && req['instructions'] !== '') system.push(req['instructions']);
+
+  if (norm.messages.length === 0 && system.length === 0 && !isResponses) return null;
 
   let textBytes = 0;
   for (const s of system) textBytes += Buffer.byteLength(s.normalize('NFC'), 'utf8');

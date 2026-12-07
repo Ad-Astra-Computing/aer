@@ -28,6 +28,20 @@ beforeAll(async () => {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
+      if (req.url?.endsWith('/usage-policy')) {
+        if (req.url.includes('0000000000aa')) {
+          res.end(JSON.stringify({
+            policy_id: '01950000-0000-7000-8000-0000000000ab',
+            agent_id: '01950000-0000-7000-8000-0000000000aa',
+            version: 1, mode: 'block', on_unavailable: 'fail_open',
+            llm: { max_tokens_per_session: 5 },
+          }));
+        } else {
+          res.statusCode = 404;
+          res.end(JSON.stringify({ error: 'not found' }));
+        }
+        return;
+      }
       if (req.url === '/v1/sessions') {
         res.statusCode = 201;
         res.end(JSON.stringify({
@@ -72,7 +86,7 @@ async function waitForDelivery(deadlineMs = 5000): Promise<void> {
 
 interface Ev { event_type: string; payload: Record<string, unknown> }
 
-async function runAgent(app = 'llm-app.mjs'): Promise<{ adapters: string[]; events: Ev[]; raw: string }> {
+async function runAgent(app = 'llm-app.mjs', agentId = '01950000-0000-7000-8000-000000000002'): Promise<{ adapters: string[]; events: Ev[]; raw: string; stdout: string }> {
   captured.length = 0;
   completed = false;
   const child = spawn(process.execPath, ['--import', register, join(fixtures, app)], {
@@ -83,7 +97,7 @@ async function runAgent(app = 'llm-app.mjs'): Promise<{ adapters: string[]; even
       AER_BASE_URL: baseUrl,
       AER_API_KEY: FAKE_KEY,
       AER_TENANT_ID: '01950000-0000-7000-8000-000000000001',
-      AER_AGENT_ID: '01950000-0000-7000-8000-000000000002',
+      AER_AGENT_ID: agentId,
       AER_ENV_ID: '01950000-0000-7000-8000-000000000003',
     }),
   });
@@ -105,8 +119,20 @@ async function runAgent(app = 'llm-app.mjs'): Promise<{ adapters: string[]; even
       return Array.isArray(parsed) ? (parsed as Ev[]) : [];
     } catch { return []; }
   });
-  return { adapters: JSON.parse(line?.slice('ADAPTERS:'.length) ?? '[]'), events, raw };
+  return { adapters: JSON.parse(line?.slice('ADAPTERS:'.length) ?? '[]'), events, raw, stdout };
 }
+
+describe('a real OpenAI SDK session governed by a usage policy', () => {
+  it('allows the call that crosses a token budget, then refuses the next call before provider traffic', async () => {
+    const { events, stdout, raw } = await runAgent('policy-app.mjs', '01950000-0000-7000-8000-0000000000aa');
+    expect(stdout).toContain('POLICY:token_budget:1');
+    expect(events.filter((e) => e.event_type === 'llm.completed')).toHaveLength(1);
+    expect(events.filter((e) => e.event_type === 'policy.violation' && e.payload['rule'] === 'token_budget')).toHaveLength(2);
+    expect(raw).not.toContain('THE-PROMPT-TEXT');
+    expect(raw).not.toContain('THE-REPLY-TEXT');
+    expect(raw).not.toContain(FAKE_KEY);
+  });
+});
 
 describe('a real agent using the real SDKs', () => {
   it('records the OpenAI call with the model and the vendor tokens', async () => {

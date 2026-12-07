@@ -141,6 +141,13 @@ describe('PolicyEnforcer.beforeCall: model rules', () => {
 });
 
 describe('PolicyEnforcer.beforeCall: call budget', () => {
+  it('does not consume a call slot when a block-mode model rule refuses dispatch', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { denied_models: ['gpt-*'], max_calls_per_session: 1 } }));
+    expect(e.beforeCall('gpt-4o').block).toMatchObject({ rule: 'model_denied' });
+    expect(e.beforeCall('claude-sonnet-4').block).toBeNull();
+    expect(e.beforeCall('claude-sonnet-4').block).toMatchObject({ rule: 'call_budget', observed: 2 });
+  });
+
   it('emits call_budget when the call count EXCEEDS the max', () => {
     const e = enforcer(policy({ mode: 'block', llm: { max_calls_per_session: 2 } }));
     expect(e.beforeCall('m').block).toBeNull(); // call 1
@@ -159,6 +166,32 @@ describe('PolicyEnforcer.beforeCall: call budget', () => {
 });
 
 describe('PolicyEnforcer.afterCall: token budget', () => {
+  it('does not dispatch another call after observed usage exactly exhausts the budget', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 5 } }));
+    expect(e.beforeCall('m').block).toBeNull();
+    expect(e.afterCall(2, 3)).toEqual([]);
+    expect(e.beforeCall('m').block).toMatchObject({ rule: 'token_budget', limit: 5, observed: 5 });
+  });
+
+  it('does not dispatch the first call when the token budget is zero', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 0 } }));
+    expect(e.beforeCall('m').block).toMatchObject({ rule: 'token_budget', limit: 0, observed: 0 });
+  });
+
+  it('blocks the next call once an observed response has exceeded the token budget', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 5 } }));
+    expect(e.beforeCall('m').block).toBeNull();
+    expect(e.afterCall(4, 4)).toMatchObject([{ rule: 'token_budget', observed: 8 }]);
+    expect(e.beforeCall('m').block).toMatchObject({ rule: 'token_budget', limit: 5, observed: 8 });
+  });
+
+  it('continues to report later calls in report mode after the token budget is exceeded', () => {
+    const e = enforcer(policy({ mode: 'report', llm: { max_tokens_per_session: 5 } }));
+    e.beforeCall('m');
+    e.afterCall(4, 4);
+    expect(e.beforeCall('m').block).toBeNull();
+  });
+
   it('emits token_budget when cumulative tokens EXCEED the max (report action in block mode, never throws)', () => {
     const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 100 } }));
     expect(e.afterCall(40, 40)).toHaveLength(0); // 80 total, under

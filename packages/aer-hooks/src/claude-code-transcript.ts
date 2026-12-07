@@ -65,6 +65,7 @@ function toPayload(usage: LlmUsageEvent, sessionRef: string | undefined): Record
   if (sessionRef !== undefined) payload['session_ref'] = sessionRef;
   if (usage.agentType !== undefined) payload['agent_type'] = usage.agentType;
   if (usage.harnessAgentId !== undefined) payload['harness_agent_id'] = usage.harnessAgentId;
+  if (usage.mainThread === true) payload['main_thread'] = true;
   return payload;
 }
 
@@ -145,6 +146,12 @@ export function scanTranscriptForLlmUsage(event: HookEvent, prior: TranscriptUsa
 
     const result = tailTranscript({ transcriptPath, offset, emittedMessageIds, startsMidLine });
     const events = sameFile ? result.events : result.events.slice(-FIRST_SCAN_MAX_EVENTS);
+    // The parent transcript can explicitly mark its lead assistant rows.
+    // Missing markers remain unattributed; a separate child transcript never
+    // grants lead provenance even if a row there says isSidechain: false.
+    for (const usage of events) {
+      if (usage.isSidechain === false && usage.harnessAgentId === undefined) usage.mainThread = true;
+    }
     const nextIds = [...emittedMessageIds, ...events.map((e) => e.messageId)].slice(-MAX_TRACKED_MESSAGE_IDS);
 
     return {

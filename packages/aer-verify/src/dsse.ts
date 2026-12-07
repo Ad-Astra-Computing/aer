@@ -3,7 +3,7 @@
 // byte-parity with that implementation so envelopes verify identically here.
 
 import { base64ToBytes, utf8 } from './bytes.js';
-import type { Ed25519Verify } from './keys.js';
+import { verifyEd25519Strict, type Ed25519Verify } from './keys.js';
 
 export const ATTESTATION_TYPE = 'application/vnd.aer.attestation+json';
 export const ATTESTATION_SCHEMA = 'https://aer.dev/attestation/v1';
@@ -65,7 +65,7 @@ export async function verifyDsseEnvelope(
     return false;
   }
   try {
-    return await verify(publicKeyRaw, paeBytes(envelope.payloadType, payloadBytes), sigBytes);
+    return await verifyEd25519Strict(publicKeyRaw, paeBytes(envelope.payloadType, payloadBytes), sigBytes, verify);
   } catch {
     return false;
   }

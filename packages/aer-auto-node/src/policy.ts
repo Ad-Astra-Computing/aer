@@ -179,8 +179,8 @@ export class PolicyEnforcer {
   }
 
   /**
-   * Evaluate the pre-call rules (model allow/deny + call budget) and increment
-   * the call count. Returns every violation; in block mode the first blocking
+   * Evaluate the pre-call rules (model allow/deny + observed token and call budgets) and count
+   * only calls permitted to reach the provider. Returns every violation; in block mode the first blocking
    * violation is also returned as `block` (the caller throws AerPolicyError and
    * must NOT invoke the SDK). Never throws.
    */
@@ -200,7 +200,6 @@ export class PolicyEnforcer {
     }
 
     if (this.unavailable && action === 'block' && policy.on_unavailable === 'fail_closed') {
-      this.calls += 1;
       const v: PolicyViolation = { rule: 'policy_unavailable', action, ...(model !== undefined ? { model } : {}) };
       return { violations: [v], block: v };
     }
@@ -214,15 +213,25 @@ export class PolicyEnforcer {
       violations.push({ rule: 'model_not_allowed', action, ...(model !== undefined ? { model } : {}) });
     }
 
-    // Call budget: increment first, then compare. Exceeding (not reaching) the
-    // max is a violation, so max_calls_per_session=2 allows calls 1 and 2.
-    this.calls += 1;
+    // The response that crosses a token budget cannot be recalled. In block
+    // mode, refuse later requests once observed usage has exhausted the limit.
+    // Missing provider usage remains unknown, never guessed from content.
+    const maxTokens = llm.max_tokens_per_session;
+    if (action === 'block' && maxTokens !== undefined && this.tokens >= maxTokens) {
+      violations.push({ rule: 'token_budget', limit: maxTokens, observed: this.tokens, action });
+    }
+
+    // Compare the prospective dispatched call. A model/budget refusal has
+    // not made an LLM call and must not consume a slot, matching the server's
+    // completed-call counter. Report mode does dispatch and consumes a slot.
+    const nextCall = this.calls + 1;
     const maxCalls = llm.max_calls_per_session;
-    if (maxCalls !== undefined && this.calls > maxCalls) {
-      violations.push({ rule: 'call_budget', limit: maxCalls, observed: this.calls, action });
+    if (maxCalls !== undefined && nextCall > maxCalls) {
+      violations.push({ rule: 'call_budget', limit: maxCalls, observed: nextCall, action });
     }
 
     const block = action === 'block' ? (violations[0] ?? null) : null;
+    if (!block) this.calls = nextCall;
     return { violations, block };
   }
 

@@ -7,6 +7,16 @@
 // content deltas, prompts, or tool arguments (ADR-008: bodies-OFF is absolute).
 
 export interface StreamAccumulator {
+  /** Provider terminal failure event observed in a stream that otherwise ended normally. */
+  _providerFailed?: boolean;
+  _providerIncomplete?: boolean;
+  _providerCompleted?: boolean;
+  /** Transient function-call name lookup by provider item id (names only). */
+  _toolNamesByItemId?: Map<string, string>;
+  /** Complete function arguments retained only when the customer supplied a commitment key. */
+  _commitToolCalls?: Array<{ name: string; args: unknown }>;
+  _commitToolCallIds?: Set<string>;
+  _commitToolArgsBytes?: number;
   model?: string;
   input_tokens?: number;
   output_tokens?: number;
@@ -47,25 +57,25 @@ function emptyAcc(): StreamAccumulator {
  * wrapped iterator. Returns true if the tap was installed (false when the object
  * is frozen / the slot is non-configurable, so the caller can fall back).
  *
- * `onEnd` fires EXACTLY ONCE: with the accumulator on natural completion or
- * early `return()`, or with `errored: true` (and a null accumulator) when the
- * underlying iterator throws. Identity of `stream` is preserved (we only shadow
+ * `onEnd` fires EXACTLY ONCE: with the accumulator on natural completion, with
+ * `interrupted: true` on early `return()`, or with `errored: true` (and a null
+ * accumulator) when the underlying iterator throws. Identity of `stream` is preserved (we only shadow
  * one method); all other SDK methods on the object remain intact.
  */
 export function tapAsyncIterable(
   stream: object,
   fold: ChunkFold,
-  onEnd: (acc: StreamAccumulator | null, errored: boolean) => void,
+  onEnd: (acc: StreamAccumulator | null, errored: boolean, interrupted?: boolean) => void,
 ): boolean {
   const origFactory = (stream as Record<symbol, unknown>)[Symbol.asyncIterator];
   if (typeof origFactory !== 'function') return false;
 
   const acc = emptyAcc();
   let ended = false;
-  const end = (errored: boolean): void => {
+  const end = (errored: boolean, interrupted = false): void => {
     if (ended) return;
     ended = true;
-    try { onEnd(errored ? null : acc, errored); } catch { /* never break the host */ }
+    try { onEnd(errored ? null : acc, errored, interrupted); } catch { /* never break the host */ }
   };
 
   const makeWrapped = function (this: unknown): AsyncIterator<unknown> {
@@ -90,9 +100,14 @@ export function tapAsyncIterable(
         return r;
       },
       return: async (v?: unknown): Promise<IteratorResult<unknown>> => {
-        end(false);
-        if (typeof inner.return === 'function') return inner.return(v);
-        return { done: true, value: v };
+        try {
+          const result = typeof inner.return === 'function' ? await inner.return(v) : { done: true as const, value: v };
+          end(false, true);
+          return result;
+        } catch (err) {
+          end(true);
+          throw err;
+        }
       },
       ...(typeof inner.throw === 'function'
         ? {

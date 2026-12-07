@@ -20,6 +20,7 @@ export interface LlmUsageEvent {
   agentType?: string;
   isSidechain?: boolean;
   harnessAgentId?: string;
+  mainThread?: boolean;
 }
 
 export interface TranscriptTailState {
@@ -106,6 +107,7 @@ export function tailTranscript(state: TranscriptTailState): TranscriptTailResult
     // Last occurrence wins, so a streamed message that appears more than
     // once in this window is reported once, with its final usage.
     const byMessageId = new Map<string, LlmUsageEvent>();
+    const ambiguousMessageIds = new Set<string>();
     const firstLineOffsetByMessageId = new Map<string, number>();
     let lastEntryMessageId: string | undefined;
     let runningOffset = offset;
@@ -145,13 +147,24 @@ export function tailTranscript(state: TranscriptTailState): TranscriptTailResult
       if (timestamp !== undefined) event.timestamp = timestamp;
       const agentType = identifierField(entry['agentType']);
       if (agentType !== undefined) event.agentType = agentType;
-      if (entry['isSidechain'] === true) event.isSidechain = true;
+      if (typeof entry['isSidechain'] === 'boolean') event.isSidechain = entry['isSidechain'];
       // Claude Code writes the subagent identifier on sidechain assistant
       // entries. Only use it with the sidechain marker so a parent entry can
       // never be assigned to a subagent lane by an incidental field.
       if (event.isSidechain === true) {
         const agentId = identifierField(entry['agentId']);
         if (agentId !== undefined) event.harnessAgentId = agentId;
+      }
+      const prior = byMessageId.get(messageId);
+      if (prior && (prior.isSidechain !== event.isSidechain || prior.harnessAgentId !== event.harnessAgentId)) {
+        ambiguousMessageIds.add(messageId);
+      }
+      if (ambiguousMessageIds.has(messageId)) {
+        // Streamed rows with conflicting or missing lane evidence cannot be
+        // assigned to either the lead or a child, even if the final row looks
+        // well formed on its own.
+        delete event.isSidechain;
+        delete event.harnessAgentId;
       }
       byMessageId.set(messageId, event);
     }

@@ -8,12 +8,15 @@
 
 import * as fs from 'node:fs';
 import { extractCodexUsage } from './shared/codex-usage.js';
+import { identifierField } from './shared/model-usage.js';
 
 /** Per-invocation read cap. A large rollout is read across several hooks. */
 export const MAX_TRANSCRIPT_READ_BYTES = 4 * 1024 * 1024;
 
 export interface CodexUsageEvent {
   responseId: string;
+  /** Model from the matching rollout turn; null means a different turn was observed. */
+  model?: string | null;
   turnId?: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -31,6 +34,8 @@ export interface CodexTranscriptTailState {
    * file), so the first line of the window is discarded rather than parsed.
    */
   startsMidLine?: boolean;
+  turnId?: string;
+  turnModel?: string;
 }
 
 export interface CodexTranscriptTailResult {
@@ -40,6 +45,8 @@ export interface CodexTranscriptTailResult {
   nextOffset: number;
   /** Whether the file was smaller than the offset (truncated or rotated). */
   reset: boolean;
+  turnId?: string;
+  turnModel?: string;
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -95,6 +102,8 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
 
     const alreadyEmitted = new Set(state.emittedResponseIds);
     const events: CodexUsageEvent[] = [];
+    let turnId = reset ? undefined : state.turnId;
+    let turnModel = reset ? undefined : state.turnModel;
 
     let first = true;
     for (const line of consumed.split('\n')) {
@@ -109,12 +118,18 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
       } catch {
         continue;
       }
+      if (isObj(entry) && entry['type'] === 'turn_context' && isObj(entry['payload'])) {
+        turnId = identifierField(entry['payload']['turn_id']);
+        turnModel = identifierField(entry['payload']['model']);
+        continue;
+      }
       const usage = extractCodexUsage(entry);
       if (!usage) continue;
       if (alreadyEmitted.has(usage.responseId)) continue;
       alreadyEmitted.add(usage.responseId);
 
       const event: CodexUsageEvent = { responseId: usage.responseId };
+      if (turnId !== undefined) event.model = usage.turnId === turnId ? (turnModel ?? null) : null;
       if (usage.turnId !== undefined) event.turnId = usage.turnId;
       if (usage.inputTokens !== undefined) event.inputTokens = usage.inputTokens;
       if (usage.outputTokens !== undefined) event.outputTokens = usage.outputTokens;
@@ -123,7 +138,7 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
       events.push(event);
     }
 
-    return { events, nextOffset, reset };
+    return { events, nextOffset, reset, ...(turnId !== undefined ? { turnId } : {}), ...(turnModel !== undefined ? { turnModel } : {}) };
   } catch {
     return { events: [], nextOffset: state.offset, reset: false };
   }

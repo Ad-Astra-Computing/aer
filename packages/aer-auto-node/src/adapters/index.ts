@@ -6,7 +6,7 @@ import type { CollectorEvent } from '../session.js';
 import type { AdapterDeps, AdapterInstall } from './resolve.js';
 import type { PolicyOptionSource, CommitOption } from './llm-core.js';
 import { AdapterStats } from './stats.js';
-import { installOpenAIAdapter, openaiConfig, OPENAI_PACKAGE, openaiProtoOf } from './openai.js';
+import { installOpenAIAdapter, openaiConfig, openaiResponsesConfig, OPENAI_PACKAGE, openaiProtoOf, openaiResponsesProtoOf } from './openai.js';
 import { installAnthropicAdapter, anthropicConfig, ANTHROPIC_PACKAGE, anthropicProtoOf } from './anthropic.js';
 import { installVercelAdapter } from './vercel.js';
 import { installVercelProviderAdapter } from './vercel-provider.js';
@@ -74,18 +74,34 @@ export async function patchRemainingCopies(
     if (!target) continue;
     try {
       for (const mod of await loadModuleCopies(target.pkg)) {
-        const proto = target.protoOf(mod);
-        if (!proto) continue;
-        // Already patched in the sync pass is a no-op: the guard is keyed on
-        // the target object, and the two copies are different objects.
-        const uninstall = patchMethod(
-          proto, 'create',
-          (orig) => wrapCreate(orig, target.config(), capture, stats, policy, commit),
-          target.symbol,
-        );
-        if (uninstall) {
-          uninstalls.push(uninstall);
-          if (!enabled.includes(name)) enabled.push(name);
+        const variants = name === 'openai'
+          ? [{ proto: target.protoOf(mod), config: target.config(), symbol: target.symbol }, { proto: openaiResponsesProtoOf(mod), config: openaiResponsesConfig, symbol: 'openai-responses' }]
+          : [{ proto: target.protoOf(mod), config: target.config(), symbol: target.symbol }];
+        for (const variant of variants) {
+          const proto = variant.proto;
+          if (!proto) continue;
+          // Already patched in the sync pass is a no-op: the guard is keyed on
+          // the target object, and the two copies are different objects.
+          const uninstall = patchMethod(
+            proto, 'create',
+            (orig) => wrapCreate(orig, variant.config, capture, stats, policy, commit),
+            variant.symbol,
+          );
+          if (uninstall) {
+            uninstalls.push(uninstall);
+            if (!enabled.includes(name)) enabled.push(name);
+          }
+          if (name === 'openai' && variant.symbol === 'openai-responses') {
+            const compact = patchMethod(
+              proto, 'compact',
+              (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit),
+              'openai-responses-compact',
+            );
+            if (compact) {
+              uninstalls.push(compact);
+              if (!enabled.includes(name)) enabled.push(name);
+            }
+          }
         }
       }
     } catch {

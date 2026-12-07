@@ -337,12 +337,17 @@ aborts it if the body throws.
 ## Usage policies
 
 When an operator has set a usage policy for the agent (via the control plane), the
-collector enforces it against every LLM call. When an API key and an agent id
+collector enforces it on LLM calls made through the supported SDKs and provider
+packages listed above. Calls through an uninstrumented provider are not governed
+by this policy. When an API key and an agent id
 are configured, it fetches that agent's policy as soon as the collector starts.
 A session for any other agent (`withAerSession({ agentId })`) fetches its
 agent's policy when the first such session starts. The answer is kept per
 agent for the whole process and shared by every session; each session still
 counts its own calls and tokens.
+An environment-scoped policy governs only sessions whose configured or
+`withAerSession` environment id matches its scope. A session without an
+environment id does not apply an environment-scoped policy.
 
 To require a governing policy before supported Node SDK calls are sent, set
 `AER_REQUIRE_USAGE_POLICY=1` (or `"require_usage_policy": true` in
@@ -373,8 +378,9 @@ and tokens per session. It runs in one of three modes:
 - **block**: the collector throws `AerPolicyError` before the SDK call happens, so
   the offending call is never sent. Your own `try/catch` around the LLM call sees
   it. Token budgets are the one exception: tokens are known only after a response,
-  so a token overage is always reported after the fact and never retroactively
-  thrown.
+  so the response that crosses the budget is reported after the fact. Once
+  observed usage exceeds the budget, later calls in that session are refused.
+  Calls without provider token usage cannot be counted toward this budget.
 
 When a policy is in effect the collector records one `policy.applied` event so the
 signed record shows which policy governed the run, and a `policy.violation` event

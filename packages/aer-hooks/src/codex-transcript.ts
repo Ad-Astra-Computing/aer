@@ -84,6 +84,8 @@ export interface CodexTranscriptUsageState {
   emittedLlmMessageIds?: string[];
   /** Read once off session_meta and cached; providerOf(model) is the fallback. */
   provider?: string;
+  turnId?: string;
+  turnModel?: string;
 }
 
 export interface CodexTranscriptUsageResult {
@@ -135,7 +137,10 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
       }
     }
 
-    const result = tailCodexTranscript({ transcriptPath, offset, emittedResponseIds, startsMidLine });
+    const result = tailCodexTranscript({ transcriptPath, offset, emittedResponseIds, startsMidLine,
+      ...(sameFile && prior.turnId !== undefined ? { turnId: prior.turnId } : {}),
+      ...(sameFile && prior.turnModel !== undefined ? { turnModel: prior.turnModel } : {}),
+    });
     const events = sameFile ? result.events : result.events.slice(-FIRST_SCAN_MAX_EVENTS);
     const nextIds = [...emittedResponseIds, ...events.map((e) => e.responseId)].slice(-MAX_TRACKED_RESPONSE_IDS);
     // Cached once found; a session has one provider for its whole life, so a
@@ -147,6 +152,8 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
       state: {
         transcriptPath, transcriptOffset: result.nextOffset, emittedLlmMessageIds: nextIds,
         ...(provider !== undefined ? { provider } : {}),
+        ...(result.turnId !== undefined ? { turnId: result.turnId } : sameFile && prior.turnId !== undefined && !result.reset ? { turnId: prior.turnId } : {}),
+        ...(result.turnModel !== undefined ? { turnModel: result.turnModel } : result.turnId === undefined && sameFile && prior.turnModel !== undefined && !result.reset ? { turnModel: prior.turnModel } : {}),
       },
     };
   } catch {
@@ -167,11 +174,13 @@ export function emitCodexLlmUsageEvents(
   model: string | undefined,
   provider?: string,
 ): number {
-  if (model === undefined || events.length === 0) return 0;
+  if (events.length === 0) return 0;
   let emitted = 0;
   try {
     for (const usage of events) {
-      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, model, provider));
+      const usageModel = usage.model === null ? undefined : (usage.model ?? model);
+      if (usageModel === undefined) continue;
+      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, usageModel, provider));
       const eventId = deterministicEventId(sessionRef ?? usage.responseId, usage.responseId);
       void sink.emit('llm.completed', payload, eventId);
       emitted += 1;

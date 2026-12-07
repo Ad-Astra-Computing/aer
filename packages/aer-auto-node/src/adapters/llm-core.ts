@@ -92,6 +92,12 @@ export interface LlmResponseMeta {
 
 export interface ProviderConfig {
   provider: string;
+  /** A resolved provider object can report a failed model run without rejecting. */
+  isFailedResponse?: (response: unknown) => boolean;
+  /** A resolved provider object may contain only a partial answer. */
+  isPartialResponse?: (response: unknown) => boolean;
+  /** Provider streams that require an explicit terminal success event. */
+  streamRequiresTerminal?: true;
   /**
    * The SDK is a Stainless-generated client (openai, @anthropic-ai/sdk): the
    * resource keeps its client on `_client`, and the client awaits its own
@@ -110,6 +116,8 @@ export interface ProviderConfig {
    * request time. Providers without it keep the v1 best-effort behavior.
    */
   extractStreamChunk?: (chunk: unknown, acc: StreamAccumulator) => void;
+  /** Read complete streamed tool arguments only on the keyed commitment path. */
+  extractStreamToolCalls?: (chunk: unknown, acc: StreamAccumulator) => void;
   /**
    * Optional (v1.1). For SDKs whose streaming result exposes usage/finish/tool
    * metadata via RESULT PROMISES rather than in-band chunks (Vercel AI SDK).
@@ -421,7 +429,13 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
 
     const emitCompleted = (response: unknown): void => {
       const res = safe(() => cfg.extractResponse(response));
-      stats?.record(cfg.provider, 'ok');
+      if (safe(() => cfg.isFailedResponse?.(response) ?? false)) {
+        emitError();
+        afterCallPolicy(res);
+        return;
+      }
+      const partial = safe(() => cfg.isPartialResponse?.(response) ?? false) === true;
+      stats?.record(cfg.provider, partial ? 'error' : 'ok');
       // Commitment fields (ADR-011): join key + response commitment. Response text
       // is read only on the commitment path, HMACed, and never emitted. Only
       // attached when a commitment key is configured, so no-key bundles are byte
@@ -430,10 +444,10 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
       // request triggered).
       let commitFields: Record<string, unknown> = {};
       if (commit) {
-        const text = safe(() => cfg.extractResponseText?.(response) ?? null);
+        const text = partial ? null : safe(() => cfg.extractResponseText?.(response) ?? null);
         const respTag = text != null ? safe(() => responseTag(commit.key, text)) : null;
         commitFields = {
-          outcome: 'ok',
+          outcome: partial ? 'partial' : 'ok',
           ...(respTag ? { response_tag: respTag } : { response_captured: false }),
         };
       }
@@ -441,7 +455,7 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
         event_type: 'llm.completed',
         payload: {
           provider: cfg.provider,
-          ok: true,
+          ok: !partial,
           request_ref: requestRef,
           ...(res?.model ?? req?.model ? { model: res?.model ?? req?.model } : {}),
           ...(req?.streaming ? { streaming: true } : {}),
@@ -455,7 +469,7 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
       // tool.selected with a tool_args_tag over the parsed arguments. Falls back to
       // NAME-only tool.selected when no key is set or no args are extractable, so
       // the no-commit path is byte-for-byte unchanged.
-      const toolCalls = commit ? safe(() => cfg.extractToolCalls?.(response) ?? null) : null;
+      const toolCalls = commit && !partial ? safe(() => cfg.extractToolCalls?.(response) ?? null) : null;
       if (toolCalls && toolCalls.length > 0) {
         for (const call of toolCalls) {
           stats?.record(cfg.provider, 'tool');
@@ -497,14 +511,14 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
     // Streaming completion (v1.1): emitted when the host finishes draining the
     // tapped stream. Carries usage/stop_reason if any chunk surfaced them, else
     // usage_observed:false + duration so the completion is never lost.
-    const emitStreamCompleted = (acc: StreamAccumulator | null, startedAt: number): void => {
-      stats?.record(cfg.provider, 'ok');
+    const emitStreamCompleted = (acc: StreamAccumulator | null, startedAt: number, partial = false): void => {
+      stats?.record(cfg.provider, partial ? 'error' : 'ok');
       const model = acc?.model ?? req?.model;
       safeCapture(capture, {
         event_type: 'llm.completed',
         payload: {
           provider: cfg.provider,
-          ok: true,
+          ok: !partial,
           streaming: true,
           request_ref: requestRef,
           ...(model ? { model } : {}),
@@ -520,11 +534,11 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
           // response_captured:false so an omitted tag is never mistaken for empty.
           ...(commit
             ? {
-                outcome: 'ok',
+                outcome: partial ? 'partial' : 'ok',
                 // Real tag only when text was assembled AND not truncated; the tag
                 // computation is guarded so a throw degrades to response_captured:false.
                 ...((() => {
-                  if (acc && acc._commitText !== undefined && !acc._commitTextTruncated) {
+                  if (!partial && acc && acc._commitText !== undefined && !acc._commitTextTruncated) {
                     const tag = safe(() => responseTag(commit.key, acc._commitText!));
                     if (tag) return { response_tag: tag };
                   }
@@ -534,7 +548,18 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
             : {}),
         },
       });
+      const taggedNames = new Set<string>();
+      if (commit && !partial) for (const call of acc?._commitToolCalls ?? []) {
+        taggedNames.add(call.name);
+        stats?.record(cfg.provider, 'tool');
+        const argsTag = safe(() => toolArgsTag(commit.key, call.name, call.args));
+        safeCapture(capture, {
+          event_type: 'tool.selected',
+          payload: { provider: cfg.provider, tool: toolNameToRecord(call.name, cfg.provider, stats), ...(argsTag ? { request_ref: requestRef, tool_args_tag: argsTag } : {}) },
+        });
+      }
       for (const name of acc?.tool_names ?? []) {
+        if (taggedNames.has(name)) continue;
         stats?.record(cfg.provider, 'tool');
         safeCapture(capture, { event_type: 'tool.selected', payload: { provider: cfg.provider, tool: toolNameToRecord(name, cfg.provider, stats) } });
       }
@@ -573,11 +598,14 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
           // Compose in the streaming-text accumulation ONLY on the commitment path,
           // so the response_tag can be computed at stream end (slice 2). The text
           // is one-way hashed there and never emitted; off-commit fold is unchanged.
-          const fold = (commit && cfg.extractStreamText)
+          const fold = (commit && (cfg.extractStreamText || cfg.extractStreamToolCalls))
             ? (chunk: unknown, acc: StreamAccumulator): void => {
                 baseFold(chunk, acc);
+                if (cfg.extractStreamToolCalls) {
+                  try { cfg.extractStreamToolCalls(chunk, acc); } catch { /* commitment is best effort */ }
+                }
                 if (acc._commitTextTruncated) return;
-                const t = safe(() => cfg.extractStreamText!(chunk));
+                const t = cfg.extractStreamText ? safe(() => cfg.extractStreamText!(chunk)) : null;
                 if (typeof t !== 'string' || t === '') return;
                 // Bound accumulation (O(delta) via a running byte counter): a
                 // runaway stream must not grow the customer process unbounded.
@@ -596,7 +624,10 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
           const tapped = tapAsyncIterable(
             resolved,
             fold,
-            (acc, errored) => { if (errored) emitError(); else emitStreamCompleted(acc, startedAt); },
+            (acc, errored, interrupted) => {
+              if (errored || acc?._providerFailed) emitError();
+              else emitStreamCompleted(acc, startedAt, interrupted || acc?._providerIncomplete || (cfg.streamRequiresTerminal === true && !acc?._providerCompleted));
+            },
           );
           if (tapped) return; // completion deferred to stream end
         }

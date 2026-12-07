@@ -41,6 +41,59 @@ export type Ed25519Verify = (
   signature: Uint8Array,
 ) => Promise<boolean>;
 
+const FIELD = (1n << 255n) - 19n;
+const mod = (n: bigint): bigint => ((n % FIELD) + FIELD) % FIELD;
+const pow = (base: bigint, exponent: bigint): bigint => {
+  let result = 1n;
+  for (let b = mod(base), e = exponent; e > 0n; e >>= 1n, b = mod(b * b)) {
+    if (e & 1n) result = mod(result * b);
+  }
+  return result;
+};
+const EDWARDS_D = mod(-121665n * pow(121666n, FIELD - 2n));
+const SQRT_MINUS_ONE = pow(2n, (FIELD - 1n) / 4n);
+
+/** Decode a canonical curve point and reject the eight points of order <= 8. */
+export function isSafeEd25519PublicKey(raw: Uint8Array): boolean {
+  if (raw.length !== 32) return false;
+  let y = 0n;
+  for (let i = 31; i >= 0; i--) y = (y << 8n) | BigInt(raw[i]!);
+  const sign = y >> 255n;
+  y &= (1n << 255n) - 1n;
+  if (y >= FIELD) return false;
+
+  const y2 = mod(y * y);
+  const denominator = mod(EDWARDS_D * y2 + 1n);
+  if (denominator === 0n) return false;
+  const x2 = mod((y2 - 1n) * pow(denominator, FIELD - 2n));
+  let x = pow(x2, (FIELD + 3n) / 8n);
+  if (mod(x * x) !== x2) x = mod(x * SQRT_MINUS_ONE);
+  if (mod(x * x) !== x2 || (x === 0n && sign === 1n)) return false;
+  if ((x & 1n) !== sign) x = mod(-x);
+
+  // Three Edwards doublings compute [8]P. A point is weak exactly when
+  // [8]P is the identity. Projective coordinates avoid field inversions.
+  let X = x, Y = y, Z = 1n;
+  for (let i = 0; i < 3; i++) {
+    const a = mod(X * X), b = mod(Y * Y), c = mod(2n * Z * Z);
+    const d = mod(-a), e = mod((X + Y) * (X + Y) - a - b);
+    const g = mod(d + b), f = mod(g - c), h = mod(d - b);
+    X = mod(e * f); Y = mod(g * h); Z = mod(f * g);
+  }
+  return X !== 0n || Y !== Z;
+}
+
+/** Apply the key safety rule before any native or injected verifier callback. */
+export async function verifyEd25519Strict(
+  publicKeyRaw: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+  verify: Ed25519Verify,
+): Promise<boolean> {
+  return isSafeEd25519PublicKey(publicKeyRaw) && signature.length === 64 &&
+    verify(publicKeyRaw, message, signature);
+}
+
 /**
  * Default Ed25519 verify using crypto.subtle. Available natively in Node >= 20,
  * Cloudflare Workers and modern browsers. On a runtime without native Ed25519

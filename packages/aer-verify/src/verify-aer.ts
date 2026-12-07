@@ -9,7 +9,7 @@
 
 import { canonicalHash, stripIntegrity } from './canonical.js';
 import { hexEqual, hexToBytes, base64ToBytes, bytesToHex } from './bytes.js';
-import { signingKeyIdFromPublicKeyHex, subtleEd25519Verify, type Ed25519Verify } from './keys.js';
+import { signingKeyIdFromPublicKeyHex, subtleEd25519Verify, verifyEd25519Strict, type Ed25519Verify } from './keys.js';
 import { REASONS, type PinnedKey, type PinnedPqKey, type ReasonCode, type AnchorStatus, type VerifiedAer } from './result.js';
 import { verifyAnchoredEvidence, ANCHOR_REASONS, type AnchorEvidence } from './rekor/anchor-binding.js';
 import type { CheckpointKey } from './rekor/checkpoint.js';
@@ -151,10 +151,11 @@ export async function verifyAerBundle(
       reasons.push(REASONS.KEY_ID_BINDING_MISMATCH);
     } else {
       try {
-        signatureValid = await verify(
+        signatureValid = await verifyEd25519Strict(
           hexToBytes(publicKeyHex),
           hexToBytes(integrity.hash),
           base64ToBytes(integrity.signature),
+          verify,
         );
         if (!signatureValid) reasons.push(REASONS.SIGNATURE_INVALID);
       } catch {

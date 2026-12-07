@@ -30,6 +30,10 @@ function sessionMetaLine(provider: string): string {
   });
 }
 
+function turnContextLine(turnId: string, model: string): string {
+  return JSON.stringify({ type: 'turn_context', payload: { turn_id: turnId, model } });
+}
+
 function collectingSink(): { sink: EventSink; seen: Array<{ type: string; payload: Record<string, unknown>; id?: string }> } {
   const seen: Array<{ type: string; payload: Record<string, unknown>; id?: string }> = [];
   return {
@@ -69,6 +73,30 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     file = path.join(dir, 'rollout.jsonl');
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it('uses each rollout turn model when a delayed hook scans calls across a model switch', () => {
+    fs.writeFileSync(file, [
+      sessionMetaLine('openai'),
+      turnContextLine('turn_1', 'gpt-5.1-codex'),
+      tokenUsageRecordLine('resp_1', { turnId: 'turn_1' }),
+      turnContextLine('turn_2', 'claude-sonnet-4.5'),
+      tokenUsageRecordLine('resp_2', { turnId: 'turn_2' }),
+    ].join('\n') + '\n');
+    const { sink, seen } = collectingSink();
+    const result = emitTranscriptLlmUsageForCodex(toolEndEvent(file, 'claude-sonnet-4.5'), sink, {}, 'hs-1');
+    expect(seen.map((e) => e.payload['model'])).toEqual(['gpt-5.1-codex', 'claude-sonnet-4.5']);
+    expect(result.state.turnId).toBe('turn_2');
+    expect(result.state.turnModel).toBe('claude-sonnet-4.5');
+  });
+
+  it('retains turn model across incremental scans and skips a usage record for another turn', () => {
+    fs.writeFileSync(file, turnContextLine('turn_1', 'gpt-5.1-codex') + '\n');
+    const { sink, seen } = collectingSink();
+    const first = emitTranscriptLlmUsageForCodex(toolEndEvent(file), sink, {}, 'hs-1');
+    fs.appendFileSync(file, tokenUsageRecordLine('resp_1', { turnId: 'turn_1' }) + '\n' + tokenUsageRecordLine('resp_2', { turnId: 'turn_2' }) + '\n');
+    emitTranscriptLlmUsageForCodex(toolEndEvent(file, 'gpt-6-astra'), sink, first.state, 'hs-1');
+    expect(seen.map((e) => e.payload['model'])).toEqual(['gpt-5.1-codex']);
+  });
 
   it('emits llm.completed with the model from the hook event (not the rollout), filtered through the ingest allowlist', () => {
     fs.writeFileSync(file, tokenUsageRecordLine('resp_1', { inTok: 12, outTok: 340 }) + '\n');

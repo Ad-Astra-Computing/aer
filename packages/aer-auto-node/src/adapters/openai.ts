@@ -142,17 +142,146 @@ export const openaiConfig: ProviderConfig = {
   },
 };
 
+/** OpenAI Responses uses a separate SDK resource and response schema. */
+// A terminal function-call event carries the full argument string. Keep at most
+// 1 MiB across a streamed response; larger calls stay name-only, never tagged
+// from a prefix of their arguments.
+const MAX_COMMIT_TOOL_ARGS_BYTES = 1024 * 1024;
+const MAX_COMMIT_TOOL_CALLS = 256;
+
+export const openaiResponsesConfig: ProviderConfig = {
+  provider: 'openai',
+  stainlessClient: true,
+  streamRequiresTerminal: true,
+  extractRequest: openaiConfig.extractRequest,
+  isFailedResponse(response) {
+    return (response as { status?: unknown } | null)?.status === 'failed';
+  },
+  isPartialResponse(response) {
+    return (response as { status?: unknown } | null)?.status === 'incomplete';
+  },
+  extractResponseText(response) {
+    const output = (response as { output?: unknown } | null)?.output;
+    if (!Array.isArray(output)) return null;
+    const parts: string[] = [];
+    for (const item of output) {
+      if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'message') continue;
+      const content = (item as { content?: unknown }).content;
+      if (!Array.isArray(content)) continue;
+      for (const part of content) {
+        if (part && typeof part === 'object' && (part as { type?: unknown }).type === 'output_text') {
+          const text = (part as { text?: unknown }).text;
+          if (typeof text === 'string') parts.push(text);
+        }
+      }
+    }
+    return parts.length > 0 ? parts.join('') : null;
+  },
+  extractStreamText(chunk) {
+    const c = chunk as { type?: unknown; delta?: unknown } | null;
+    return c?.type === 'response.output_text.delta' && typeof c.delta === 'string' ? c.delta : null;
+  },
+  extractToolCalls(response) {
+    const output = (response as { output?: unknown } | null)?.output;
+    if (!Array.isArray(output)) return null;
+    const calls: Array<{ name: string; args: unknown }> = [];
+    for (const item of output) {
+      if (item && typeof item === 'object' && (item as { type?: unknown }).type === 'function_call') {
+        const call = item as { name?: unknown; arguments?: unknown };
+        if (typeof call.name === 'string') calls.push({ name: call.name, args: call.arguments });
+      }
+    }
+    return calls.length > 0 ? calls : null;
+  },
+  extractToolResults(args) {
+    const input = (args[0] as { input?: unknown } | null)?.input;
+    if (!Array.isArray(input)) return null;
+    const results: Array<{ content: unknown }> = [];
+    for (const item of input) {
+      if (item && typeof item === 'object' && (item as { type?: unknown }).type === 'function_call_output') {
+        results.push({ content: (item as { output?: unknown }).output });
+      }
+    }
+    return results.length > 0 ? results : null;
+  },
+  extractResponse(response) {
+    const r = response as { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown }; output?: unknown; status?: unknown } | null;
+    if (!r || typeof r !== 'object' || (!('output' in r) && !('usage' in r))) return null;
+    const tool_names: string[] = [];
+    if (Array.isArray(r.output)) for (const item of r.output) {
+      if (item && typeof item === 'object' && (item as { type?: unknown }).type === 'function_call') {
+        const name = (item as { name?: unknown }).name;
+        if (typeof name === 'string') tool_names.push(name);
+      }
+    }
+    return {
+      ...(typeof r.model === 'string' ? { model: r.model } : {}),
+      ...(typeof r.usage?.input_tokens === 'number' ? { input_tokens: r.usage.input_tokens } : {}),
+      ...(typeof r.usage?.output_tokens === 'number' ? { output_tokens: r.usage.output_tokens } : {}),
+      ...(typeof r.status === 'string' ? { stop_reason: r.status } : {}),
+      tool_names,
+    };
+  },
+  extractStreamChunk(chunk, acc) {
+    const c = chunk as { type?: unknown; response?: { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown }; output?: unknown } } | null;
+    if (!c || typeof c !== 'object') return;
+    if (c.type === 'response.failed') {
+      acc._providerFailed = true;
+    } else if (c.type === 'response.completed' || c.type === 'response.incomplete') {
+      if (c.type === 'response.completed') acc._providerCompleted = true;
+      else acc._providerIncomplete = true;
+      const meta = openaiResponsesConfig.extractResponse(c.response);
+      if (!meta) return;
+      if (meta.model) acc.model = meta.model;
+      if (meta.input_tokens !== undefined) acc.input_tokens = meta.input_tokens;
+      if (meta.output_tokens !== undefined) acc.output_tokens = meta.output_tokens;
+      if (meta.stop_reason) acc.stop_reason = meta.stop_reason;
+      for (const name of meta.tool_names) if (!acc.tool_names.includes(name)) acc.tool_names.push(name);
+    } else if (c.type === 'response.output_item.added') {
+      const item = (chunk as { item?: { type?: unknown; id?: unknown; name?: unknown } }).item;
+      if (item?.type === 'function_call' && typeof item.name === 'string') {
+        if (!acc.tool_names.includes(item.name)) acc.tool_names.push(item.name);
+        if (typeof item.id === 'string') (acc._toolNamesByItemId ??= new Map()).set(item.id, item.name);
+      }
+    }
+  },
+  extractStreamToolCalls(chunk, acc) {
+    const c = chunk as { type?: unknown; item_id?: unknown; arguments?: unknown; response?: { output?: unknown } } | null;
+    if (!c || typeof c !== 'object') return;
+    const add = (id: string, name: string, args: unknown): void => {
+      const ids = (acc._commitToolCallIds ??= new Set());
+      if (ids.has(id)) return;
+      if (typeof args !== 'string') return;
+      const bytes = Buffer.byteLength(args, 'utf8');
+      if (bytes > MAX_COMMIT_TOOL_ARGS_BYTES || (acc._commitToolArgsBytes ?? 0) + bytes > MAX_COMMIT_TOOL_ARGS_BYTES || ids.size >= MAX_COMMIT_TOOL_CALLS) return;
+      ids.add(id);
+      acc._commitToolArgsBytes = (acc._commitToolArgsBytes ?? 0) + bytes;
+      (acc._commitToolCalls ??= []).push({ name, args });
+    };
+    if (c.type === 'response.function_call_arguments.done' && typeof c.item_id === 'string' && typeof c.arguments === 'string') {
+      const name = acc._toolNamesByItemId?.get(c.item_id);
+      if (name) add(c.item_id, name, c.arguments);
+    } else if (c.type === 'response.completed' && Array.isArray(c.response?.output)) {
+      for (const [index, item] of c.response.output.entries()) {
+        if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'function_call') continue;
+        const call = item as { id?: unknown; name?: unknown; arguments?: unknown };
+        if (typeof call.name === 'string' && typeof call.arguments === 'string') add(typeof call.id === 'string' ? call.id : `index:${index}`, call.name, call.arguments);
+      }
+    }
+  },
+};
+
 type Capture = (event: CollectorEvent) => void;
 
 export function installOpenAIAdapter(capture: Capture, deps: AdapterDeps = {}, stats?: AdapterStats, policy?: PolicyOptionSource, commit?: CommitOption): AdapterInstall {
   const proto = (deps.resolveProto ?? defaultResolveProto)();
-  if (!proto) return { enabled: false, uninstall: () => undefined };
-  const uninstall = patchMethod(proto, 'create', (orig) => wrapCreate(orig, openaiConfig, capture, stats, policy, commit), 'openai');
-  // enabled means patched, not merely present: collector.report says which
-  // adapters are recording, and an adapter that patched nothing records
-  // nothing.
-  if (!uninstall) return { enabled: false, uninstall: () => undefined };
-  return { enabled: true, uninstall };
+  const responsesProto = (deps.resolveResponsesProto ?? (deps.resolveProto ? () => null : defaultResolveResponsesProto))();
+  const uninstalls = [
+    proto && patchMethod(proto, 'create', (orig) => wrapCreate(orig, openaiConfig, capture, stats, policy, commit), 'openai'),
+    responsesProto && patchMethod(responsesProto, 'create', (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit), 'openai-responses'),
+    responsesProto && patchMethod(responsesProto, 'compact', (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit), 'openai-responses-compact'),
+  ].filter((u): u is () => void => typeof u === 'function');
+  return { enabled: uninstalls.length > 0, uninstall: () => { for (const u of uninstalls) u(); } };
 }
 
 export const OPENAI_PACKAGE = 'openai';
@@ -171,6 +300,19 @@ export function openaiProtoOf(mod: unknown): ProtoTarget | null {
   }
 }
 
+export function openaiResponsesProtoOf(mod: unknown): ProtoTarget | null {
+  try {
+    const m = mod as Record<string, unknown> | null;
+    const OpenAI = (m?.['default'] ?? m?.['OpenAI'] ?? m) as { Responses?: { prototype?: ProtoTarget } } | null;
+    const proto = OpenAI?.Responses?.prototype;
+    return proto && typeof proto.create === 'function' ? proto : null;
+  } catch { return null; }
+}
+
 function defaultResolveProto(): ProtoTarget | null {
   return openaiProtoOf(loadAppModule(OPENAI_PACKAGE));
+}
+
+function defaultResolveResponsesProto(): ProtoTarget | null {
+  return openaiResponsesProtoOf(loadAppModule(OPENAI_PACKAGE));
 }

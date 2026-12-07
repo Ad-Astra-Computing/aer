@@ -88,6 +88,20 @@ describe('tailTranscript', () => {
     expect(result.events[0]!.outputTokens).toBe(340);
   });
 
+  it('leaves a message unattributed when repeated rows disagree about its lane', () => {
+    const row = (uuid: string, sidechain: boolean, agentId?: string) => {
+      const line = JSON.parse(assistantLine({ id: 'msg_1', uuid })) as Record<string, unknown>;
+      line['isSidechain'] = sidechain;
+      if (agentId !== undefined) line['agentId'] = agentId;
+      return JSON.stringify(line);
+    };
+    fs.writeFileSync(file, [row('a1', false), row('a2', true, 'child-a'), row('a3', false)].join('\n') + '\n');
+    const result = tailTranscript({ transcriptPath: file, offset: 0, emittedMessageIds: [] });
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.isSidechain).toBeUndefined();
+    expect(result.events[0]!.harnessAgentId).toBeUndefined();
+  });
+
   it('skips a message id already in emittedMessageIds', () => {
     fs.writeFileSync(file, assistantLine({ id: 'msg_1', uuid: 'a1' }) + '\n');
     const result = tailTranscript({ transcriptPath: file, offset: 0, emittedMessageIds: ['msg_1'] });

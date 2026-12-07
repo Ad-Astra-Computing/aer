@@ -607,6 +607,57 @@ export default function register(registry, env) {
     assertCompletedOnce(c, sink);
   });
 
+  vcase('usage policy token budget: a measured stream overage refuses the next provider call', async (c, nm) => {
+    const sink = await c.sink();
+    const k = canaries('VAITOKEN');
+    const provider = await startVercelProvider(c, k);
+    const ids = IDS();
+    const policyId = randomUUID();
+    sink.policies.set(ids.agent_id, {
+      policy_id: policyId, agent_id: ids.agent_id, version: 1, mode: 'block', on_unavailable: 'fail_open',
+      llm: { max_tokens_per_session: 5 },
+    });
+    const r = await vercelRun(c, nm, {
+      sink, provider, k, config: ids,
+      workload: `
+        const { AerPolicyError } = await import('${PKG}');
+        const stream = ai.streamText({ model: openai('mx-model'), prompt: k.prompt, maxRetries: 0 });
+        let text = '';
+        for await (const part of stream.textStream) text += part;
+        out.first = text === k.result;
+        try {
+          await ai.generateText({ model: anthropic('mx-model'), prompt: k.prompt, maxRetries: 0 });
+          out.second = 'sent';
+        } catch (err) {
+          out.second = err instanceof AerPolicyError ? 'blocked:' + err.rule : 'error:' + (err?.name ?? err);
+        }
+      `,
+    });
+    c.assert.exit(r, 0, 'workload');
+    c.assert.equal(r.json?.first, true, 'the crossing stream reached the host');
+    c.assert.equal(r.json?.second, 'blocked:token_budget', 'the next provider call was refused');
+    c.assert.equal(provider.hits.length, 1, 'only the crossing call reached a provider');
+    c.assert.equal(provider.hits[0]?.stream, true, 'the measured call was streamed');
+    const { req, done } = llm(sink);
+    c.assert.equal(req.length, 1, 'one llm.requested for the crossing call');
+    c.assert.equal(done.length, 1, 'one llm.completed for the crossing call');
+    assertCall(c, done[0], { provider: 'openai', streaming: true }, 'crossing call');
+    const applied = byType(sink.events(), 'policy.applied');
+    c.assert.equal(applied.length, 1, 'policy.applied');
+    c.assert.equal(applied[0]?.payload?.policy_id, policyId, 'the governing policy id');
+    const violations = byType(sink.events(), 'policy.violation');
+    c.assert.equal(violations.length, 2, 'post-call overage and pre-call refusal');
+    for (const event of violations) {
+      c.assert.equal(event.payload.policy_id, policyId, 'violation policy id');
+      c.assert.equal(event.payload.rule, 'token_budget', 'violation rule');
+      c.assert.equal(event.payload.action, 'block', 'violation action');
+      c.assert.equal(event.payload.limit, 5, 'violation limit');
+      c.assert.equal(event.payload.observed, USAGE.input + USAGE.output, 'measured tokens');
+    }
+    assertNoCanaries(sink.allText(), k);
+    assertCompletedOnce(c, sink);
+  });
+
   vcase('hanging AER API: only a call racing the first policy fetch waits, never past 3 s from its start', async (c, nm) => {
     const api = await startHangingApi(c);
     const k = canaries('VAIHANG');

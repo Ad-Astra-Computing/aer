@@ -3,7 +3,7 @@
  * hooks installed: the credential file, the installer run, and the questions
  * every one of them asks of the sink afterwards.
  */
-import { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, existsSync, chmodSync } from 'node:fs';
+import { writeFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, existsSync, chmodSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { delay } from './proc.mjs';
@@ -102,12 +102,16 @@ export async function assertOneCompletedRecord(c, sink, { id, harness, waitMs = 
 }
 
 /**
- * A short private directory under TMPDIR (or /tmp). Some harnesses put a Unix
- * socket under their home, so callers should choose a short TMPDIR.
- * Honor TMPDIR even when /tmp exists: /tmp can fill during a full matrix run.
+ * A short private directory. Some harnesses put a unix socket
+ * under their home, and a socket path is limited to about 100 bytes, which
+ * the matrix's own nested temp dirs can exceed.
  */
 export function shortTmp(c, prefix = 'mx-') {
-  const base = process.env.TMPDIR ?? (existsSync('/tmp') ? '/tmp' : dirname(c.root));
+  // The matrix can point this at a short symlink on a roomy filesystem when
+  // /tmp is too small for a real harness's daemon state.
+  const override = process.env.MX_SHORT_TMP;
+  const base = override && override.length <= 24 && existsSync(override)
+    ? override : process.env.TMPDIR ?? (existsSync('/tmp') ? '/tmp' : dirname(c.root));
   const dir = mkdtempSync(join(base, prefix));
   c.cleanup(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -141,12 +145,16 @@ export function killByMarker(marker) {
  */
 export function killByCwd(dir) {
   if (!dir || dir.length < 12 || !existsSync('/proc')) return 0;
+  // Keep the short symlink path as HOME for Unix sockets, but compare the
+  // resolved directory because /proc/<pid>/cwd resolves symlinks.
+  let cwdRoot;
+  try { cwdRoot = realpathSync(dir); } catch { return 0; }
   let n = 0;
   for (const pid of readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
     if (Number(pid) === process.pid) continue;
     try {
       const cwd = readlinkSync(join('/proc', pid, 'cwd'));
-      if (cwd !== dir && !cwd.startsWith(`${dir}/`)) continue;
+      if (cwd !== cwdRoot && !cwd.startsWith(`${cwdRoot}/`)) continue;
       process.kill(Number(pid), 'SIGKILL');
       n += 1;
     } catch { /* gone or not ours */ }

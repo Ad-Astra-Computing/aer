@@ -278,6 +278,17 @@ describe('wireBodyTag (capture_point: wire, slice 2)', () => {
   });
 });
 
+describe('Responses request commitments', () => {
+  it('canonicalizes string input with instructions and binds structured input through the wire tag', () => {
+    const simple = { model: 'gpt-4o', instructions: 'system secret', input: 'user secret' };
+    const canon = canonicalizeRequest('openai', [simple]);
+    expect(canon).toMatchObject({ system: ['system secret'], messages: [{ role: 'user', parts: ['user secret'] }], message_count: 1 });
+    const structured = { model: 'gpt-4o', input: [{ role: 'user', content: [{ type: 'input_text', text: 'user secret' }] }] };
+    expect(canonicalizeRequest('openai', [structured])).toMatchObject({ messages: [{ role: 'user', parts: ['user secret'] }] });
+    expect(wireBodyTag(KEY, structured)).not.toBe(wireBodyTag(KEY, { ...structured, input: [{ role: 'user', content: [{ type: 'input_text', text: 'changed' }] }] }));
+  });
+});
+
 describe('toolArgsTag (slice 2) \u2014 cross-provider equivalence', () => {
   it('OpenAI JSON-string args and Anthropic object input yield the SAME tag', () => {
     const openaiArgsStr = '{"q":"weather","limit":5}';

@@ -38,6 +38,7 @@ beforeEach(() => {
   cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer-effect-digest-it-cache-'));
   fs.mkdirSync(path.join(cacheDir, 'tmp'));
   workspaceDir = fs.mkdtempSync(path.join(os.homedir(), '.aer-effect-digest-it-ws-'));
+  fs.mkdirSync(path.join(workspaceDir, '.git'));
   api = new FakeApi();
 });
 

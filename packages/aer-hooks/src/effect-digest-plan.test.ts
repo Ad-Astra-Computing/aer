@@ -14,6 +14,7 @@ let dir: string;
 beforeEach(() => {
   fs.mkdirSync(SCRATCH_ROOT, { recursive: true });
   dir = fs.mkdtempSync(path.join(SCRATCH_ROOT, 'case-'));
+  fs.mkdirSync(path.join(dir, '.git'));
 });
 afterEach(() => fs.rmSync(SCRATCH_ROOT, { recursive: true, force: true }));
 

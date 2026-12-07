@@ -15,12 +15,11 @@ import { canaries, assertNoCanaries } from '../lib/harness.mjs';
 import { deadPort } from '../lib/sink.mjs';
 
 const PKG = '@adastracomputing/aer-hooks';
-// Mirrors LIFECYCLE_EVENTS and the Claude-only ConfigChange addition in
-// packages/aer-hooks/src/install.ts. Keep the customer matrix aligned with
-// what each harness actually installs.
-const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'PermissionRequest', 'PermissionDenied'];
-// ConfigChange is supported by Claude Code only.
-const CLAUDE_EVENTS = [...EVENTS, 'ConfigChange'];
+// Mirrors LIFECYCLE_EVENTS, CLAUDE_EVENTS and CODEX_EVENTS in install.ts.
+// ConfigChange is Claude-only; Codex does not offer that hook.
+const LIFECYCLE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'PermissionRequest', 'PermissionDenied'];
+const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange'];
+const eventsFor = (harness) => harness === 'claude-code' ? CLAUDE_EVENTS : LIFECYCLE_EVENTS;
 const V2 = ['--harness', 'claude-code', '--lifecycle', 'v2'];
 const CODEX_V2 = ['--harness', 'codex', '--lifecycle', 'v2'];
 
@@ -170,8 +169,7 @@ export default function register(registry) {
   for (const harness of ['claude-code', 'codex']) {
     const cfgRel = harness === 'claude-code' ? ['.claude', 'settings.json'] : ['.codex', 'hooks.json'];
 
-    t.case(`install ${harness}: wires all supported lifecycle v2 events, keeps foreign entries`, async (c) => {
-      const expectedEvents = harness === 'claude-code' ? CLAUDE_EVENTS : EVENTS;
+    t.case(`install ${harness}: wires its lifecycle v2 events, keeps foreign entries`, async (c) => {
       const home = c.home();
       const cfgPath = join(home, ...cfgRel);
       mkdirSync(join(cfgPath, '..'), { recursive: true });
@@ -186,7 +184,7 @@ export default function register(registry) {
       const cfg = readJson(cfgPath);
       c.assert.equal(cfg.theme, 'dark', 'unrelated config key');
       const wired = wiredCommands(cfg);
-      for (const ev of expectedEvents) {
+      for (const ev of eventsFor(harness)) {
         const ours = (wired[ev] ?? []).filter((h) => /--harness/.test(h.command));
         c.assert.equal(ours.length, 1, `AER entries on ${ev}`);
         c.assert.includes(ours[0].command, `--harness ${harness} --lifecycle v2`, `${ev} command`);
@@ -211,7 +209,7 @@ export default function register(registry) {
       const st = await c.bin('aer-hooks', ['status', '--json'], { env, cwd: home });
       c.assert.exit(st, 0, 'status --json');
       const entry = JSON.parse(st.stdout).hooks.entries.find((e) => e.harness === harness);
-      c.assert.equal(entry.wiredEvents.length, expectedEvents.length, 'status wiredEvents');
+      c.assert.equal(entry.wiredEvents.length, eventsFor(harness).length, 'status wiredEvents');
       c.assert.equal(entry.resolves, true, 'status resolves');
 
       // Uninstall removes ours and only ours.
@@ -255,7 +253,7 @@ export default function register(registry) {
       const start = byType(sink, 'collector.report').find((e) => e.payload?.phase === 'session_start');
       c.assert.ok(start, 'no session_start marker');
       c.assert.equal(start.payload.harness, harness, 'harness on the marker');
-      c.assert.ok(Array.isArray(start.payload.events_registered) && start.payload.events_registered.length === (harness === 'claude-code' ? CLAUDE_EVENTS.length : EVENTS.length), `events_registered ${JSON.stringify(start.payload.events_registered)}`);
+      c.assert.ok(Array.isArray(start.payload.events_registered) && start.payload.events_registered.length === eventsFor(harness).length, `events_registered ${JSON.stringify(start.payload.events_registered)}`);
       // The server reads the last report it holds, so the closing one must carry it too.
       const end = byType(sink, 'collector.report').find((e) => e.payload?.phase === 'session_end');
       c.assert.equal(JSON.stringify(end?.payload?.events_registered), JSON.stringify(start.payload.events_registered), 'events_registered on the closing report');
