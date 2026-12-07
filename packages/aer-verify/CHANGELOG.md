@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+
+### Patch Changes
+
+- [`a3359fe`](https://github.com/Ad-Astra-Computing/aer/commit/a3359fe3f8bb943ca290d423b2a404b7f4bbe4fb) - Reject weak Ed25519 public keys before invoking bundle, DSSE, or checkpoint verifier callbacks.
+
 ## 0.4.2
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.5
+
+### Patch Changes
+
+- [`ea2ae19`](https://github.com/Ad-Astra-Computing/aer/commit/ea2ae194d9fae794648db9d20422c61717f56479) - Mark Claude Code transcript model calls as main-thread activity only when the parent transcript explicitly identifies a lead row. Leave conflicting or missing lane evidence unattributed.
+
 ## 0.13.4
 
 ### Patch Changes

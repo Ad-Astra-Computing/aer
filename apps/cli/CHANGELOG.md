@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+### Patch Changes
+
+- [`af996ed`](https://github.com/Ad-Astra-Computing/aer/commit/af996edec975493856b665293025ba42df15f38e) - Request identity encoding for public verification, comparison, and commitment bundle responses while continuing to reject compressed responses before reading them.
+
 ## 0.6.1
 
 ### Patch Changes
