@@ -101,6 +101,22 @@ afterAll(() => {
 });
 
 describe('verifyAer', () => {
+  it('requests identity encoding for every verification response', async () => {
+    const requested: string[] = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      expect(request.headers.get('accept-encoding')).toBe('identity');
+      requested.push(new URL(request.url).pathname);
+      return mswFetch(input, init);
+    };
+    await verifyAer({ baseUrl: 'http://test.local', aerId: AER_ID, trustRoot: TRUST, fetchImpl });
+    expect(requested).toEqual([
+      `/v1/aers/${AER_ID}/bundle`,
+      `/v1/keys/${KEY_ID}`,
+      `/v1/aers/${AER_ID}/anchor-evidence`,
+    ]);
+  });
+
   it('encodes a path-traversal-shaped aer id as one opaque URL segment', async () => {
     const requestedPaths: string[] = [];
     server.use(

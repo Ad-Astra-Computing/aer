@@ -6,9 +6,9 @@ import {
   type AnchorStatus,
   type AnchorEvidence,
 } from '@adastracomputing/aer-verify';
-import { assertUncompressed } from './http-guard.js';
+import { fetchUncompressed } from './http-guard.js';
 
-export { assertUncompressed } from './http-guard.js';
+export { fetchUncompressed } from './http-guard.js';
 
 export interface VerifyOptions {
   baseUrl: string;
@@ -139,11 +139,10 @@ export async function verifyBundleSignature(
       };
     }
     const base = opts.baseUrl.replace(/\/$/, '');
-    const keyRes = await opts.fetchImpl(`${base}/v1/keys/${encodeURIComponent(integrity.signing_key_id)}`);
+    const keyRes = await fetchUncompressed(opts.fetchImpl, `${base}/v1/keys/${encodeURIComponent(integrity.signing_key_id)}`);
     if (!keyRes.ok) {
       return { hash_match: false, signature_valid: false, verified: false, anchored: false, anchor_status: claimStatus, canonical_hash: '', signing_key_id: integrity.signing_key_id, reason: `key_not_found: ${keyRes.status}` };
     }
-    await assertUncompressed(keyRes);
     keyData = (await keyRes.json()) as KeyResponse;
   }
 
@@ -170,8 +169,7 @@ export async function verifyAer(opts: VerifyOptions): Promise<VerifyResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
 
   // 1. Download the canonical bundle.
-  const bundleRes = await fetchImpl(`${base}/v1/aers/${encodeURIComponent(opts.aerId)}/bundle`);
-  await assertUncompressed(bundleRes);
+  const bundleRes = await fetchUncompressed(fetchImpl, `${base}/v1/aers/${encodeURIComponent(opts.aerId)}/bundle`);
   if (!bundleRes.ok) {
     throw new Error(`failed to fetch bundle: ${bundleRes.status} ${await bundleRes.text()}`);
   }
@@ -188,9 +186,8 @@ export async function verifyAer(opts: VerifyOptions): Promise<VerifyResult> {
   // 2. Fetch the public signing key (fallback for the signature when the key is not
   //    pinned; the key is public, not a secret).
   let publicKeyHex: string | undefined;
-  const keyRes = await fetchImpl(`${base}/v1/keys/${encodeURIComponent(integrity.signing_key_id)}`);
+  const keyRes = await fetchUncompressed(fetchImpl, `${base}/v1/keys/${encodeURIComponent(integrity.signing_key_id)}`);
   if (keyRes.ok) {
-    await assertUncompressed(keyRes);
     publicKeyHex = ((await keyRes.json()) as KeyResponse).public_key_hex;
   }
 
@@ -202,9 +199,8 @@ export async function verifyAer(opts: VerifyOptions): Promise<VerifyResult> {
   //      body + DSSE envelope) and reach a VERIFIED anchor without trusting the server.
   let anchorEvidence: AnchorEvidence | undefined;
   let anchorEvidenceMalformed = false;
-  const evRes = await fetchImpl(`${base}/v1/aers/${encodeURIComponent(opts.aerId)}/anchor-evidence`);
+  const evRes = await fetchUncompressed(fetchImpl, `${base}/v1/aers/${encodeURIComponent(opts.aerId)}/anchor-evidence`);
   if (evRes.ok) {
-    await assertUncompressed(evRes);
     const ev = (await evRes.json()) as AnchorEvidence & { projection_status?: string };
     if (ev && ev.projection_status === 'malformed') anchorEvidenceMalformed = true;
     else anchorEvidence = ev as AnchorEvidence;
