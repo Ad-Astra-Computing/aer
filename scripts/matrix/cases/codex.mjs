@@ -318,9 +318,19 @@ export default function register(registry, env) {
       const pty = startPty(cx.bin, args, { cwd: w.proj, env: w.env });
       c.cleanup(async () => { pty.kill(); killByCwd(w.proj); await pty.waitExit(5000); });
       const screen = () => pty.text().slice(-1500);
-      c.assert.ok(await pty.waitFor(/Trustallandcontinue/, 60_000), `no hook review at startup: ${screen()}`);
+      // The startup review has an initial choice screen. Wait for it to
+      // finish painting before moving the selection; otherwise Enter can
+      // open the first hook's details. Ask Codex remains visible behind that
+      // overlay, so it alone cannot prove the review was dismissed.
+      c.assert.ok(await pty.waitFor(/Hookseedreview.*Trustallandcontinue.*enterconfirm/, 60_000), `no startup choice: ${screen()}`);
+      await new Promise((r) => setTimeout(r, 500));
       await pty.press('down');
+      c.assert.ok(await pty.waitFor(/›2\.Trustallandcontinue/, 10_000), `trust choice not selected: ${screen()}`);
       await pty.press('enter');
+      c.assert.ok(await until(() => {
+        const cfg = readFileSync(join(w.codexHome, 'config.toml'), 'utf8');
+        return trustedHookNames(cfg).includes('session_start');
+      }, 30_000), `the review did not trust hooks: ${screen()}`);
       c.assert.ok(await pty.waitFor(/AskCodex/, 30_000), `no prompt after the review: ${screen()}`);
       await new Promise((r) => setTimeout(r, 1000));
       await pty.type(`Show input.txt and note it. ${k.prompt}`);
@@ -377,9 +387,15 @@ export default function register(registry, env) {
       const pty = startPty(cx.bin, [], { cwd: w.proj, env: w.env });
       c.cleanup(async () => { pty.kill(); killByCwd(w.proj); await pty.waitExit(5000); });
       const screen = () => pty.text().slice(-1500);
-      c.assert.ok(await pty.waitFor(/Trustallandcontinue/, 60_000), `no hook review at startup: ${screen()}`);
+      c.assert.ok(await pty.waitFor(/Hookseedreview.*Trustallandcontinue.*enterconfirm/, 60_000), `no startup choice: ${screen()}`);
+      await new Promise((r) => setTimeout(r, 500));
       await pty.press('down');
+      c.assert.ok(await pty.waitFor(/›2\.Trustallandcontinue/, 10_000), `trust choice not selected: ${screen()}`);
       await pty.press('enter');
+      c.assert.ok(await until(() => {
+        const cfg = readFileSync(join(w.codexHome, 'config.toml'), 'utf8');
+        return trustedHookNames(cfg).includes('session_start');
+      }, 30_000), `the review did not trust hooks: ${screen()}`);
       c.assert.ok(await pty.waitFor(/AskCodex/, 30_000), `no prompt after the review: ${screen()}`);
       const cfg = readFileSync(join(w.codexHome, 'config.toml'), 'utf8');
       c.assert.ok(trustedHookNames(cfg).includes('permission_denied'), 'permission_denied not trusted');
