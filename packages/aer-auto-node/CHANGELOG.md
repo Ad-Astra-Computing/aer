@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3
+
+### Patch Changes
+
+- [`af01d71`](https://github.com/Ad-Astra-Computing/aer/commit/af01d717ab63d78bed8fa2c9601250705cfa9b51) - Refuse later model calls in block mode after an observed response exceeds the per-session token budget. The call that crosses the limit still completes because its token count is known only after the response.
+- [`e43a400`](https://github.com/Ad-Astra-Computing/aer/commit/e43a40088334e8804397052fe8a241f1dbbf2779) - Match LLM model policy patterns without case, consistent with the AER server policy evaluator.
+- [`c0547c1`](https://github.com/Ad-Astra-Computing/aer/commit/c0547c1840bb12dc6269a3afd118c894724978cc) - Enforce usage policy and record metadata for OpenAI Responses API calls.
+- [`533ca8e`](https://github.com/Ad-Astra-Computing/aer/commit/533ca8e283545f1f0f289e3993351719b9813521) - Apply environment-scoped usage policies only to matching Node collector sessions, and do not count locally blocked attempts toward the call budget.
+
 ## 0.8.2
 
 ### Patch Changes
