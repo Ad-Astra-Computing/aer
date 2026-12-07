@@ -22,7 +22,7 @@
  */
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { join, dirname, delimiter } from 'node:path';
 import { canaries, assertNoCanaries } from '../lib/harness.mjs';
 import { deadPort } from '../lib/sink.mjs';
@@ -189,7 +189,9 @@ function assertCodexRun(c, sink, { proj, k }) {
   const hosts = byType(sink, 'network.connect').map((e) => e.payload.host);
   c.assert.equal(hosts.join(','), 'example.com', 'the host curl was pointed at');
   const written = byType(sink, 'file.written').map((e) => e.payload.path);
-  c.assert.equal(written.join(','), join(proj, 'notes.txt'), 'file.written from apply_patch');
+  // Codex reports the canonical cwd path even when the short HOME is a
+  // symlink to a roomier filesystem.
+  c.assert.equal(written.join(','), join(realpathSync(proj), 'notes.txt'), 'file.written from apply_patch');
   // Codex's hooks carry the model but no token counts, and aer-hooks reads no
   // Codex rollout, so there is no llm.completed to check here.
   assertNoCanaries(sink.allText(), k);
