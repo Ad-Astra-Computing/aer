@@ -143,7 +143,9 @@ export function makeContext(env, suite, caseName) {
       for (const fn of cleanups.reverse()) {
         try { await fn(); } catch { /* best effort */ }
       }
-      if (!env.opts.keep) rmSync(caseRoot, { recursive: true, force: true });
+      // Some real harnesses finish writing their state just after the case
+      // exits. Let Node retry a transient ENOTEMPTY during cleanup.
+      if (!env.opts.keep) rmSync(caseRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
     },
   };
   return ctx;
