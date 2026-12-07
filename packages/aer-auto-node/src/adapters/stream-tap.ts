@@ -9,11 +9,14 @@
 export interface StreamAccumulator {
   /** Provider terminal failure event observed in a stream that otherwise ended normally. */
   _providerFailed?: boolean;
+  _providerIncomplete?: boolean;
+  _providerCompleted?: boolean;
   /** Transient function-call name lookup by provider item id (names only). */
   _toolNamesByItemId?: Map<string, string>;
   /** Complete function arguments retained only when the customer supplied a commitment key. */
   _commitToolCalls?: Array<{ name: string; args: unknown }>;
   _commitToolCallIds?: Set<string>;
+  _commitToolArgsBytes?: number;
   model?: string;
   input_tokens?: number;
   output_tokens?: number;

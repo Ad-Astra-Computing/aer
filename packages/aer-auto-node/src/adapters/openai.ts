@@ -143,12 +143,22 @@ export const openaiConfig: ProviderConfig = {
 };
 
 /** OpenAI Responses uses a separate SDK resource and response schema. */
+// A terminal function-call event carries the full argument string. Keep at most
+// 1 MiB across a streamed response; larger calls stay name-only, never tagged
+// from a prefix of their arguments.
+const MAX_COMMIT_TOOL_ARGS_BYTES = 1024 * 1024;
+const MAX_COMMIT_TOOL_CALLS = 256;
+
 export const openaiResponsesConfig: ProviderConfig = {
   provider: 'openai',
   stainlessClient: true,
+  streamRequiresTerminal: true,
   extractRequest: openaiConfig.extractRequest,
   isFailedResponse(response) {
     return (response as { status?: unknown } | null)?.status === 'failed';
+  },
+  isPartialResponse(response) {
+    return (response as { status?: unknown } | null)?.status === 'incomplete';
   },
   extractResponseText(response) {
     const output = (response as { output?: unknown } | null)?.output;
@@ -218,6 +228,8 @@ export const openaiResponsesConfig: ProviderConfig = {
     if (c.type === 'response.failed') {
       acc._providerFailed = true;
     } else if (c.type === 'response.completed' || c.type === 'response.incomplete') {
+      if (c.type === 'response.completed') acc._providerCompleted = true;
+      else acc._providerIncomplete = true;
       const meta = openaiResponsesConfig.extractResponse(c.response);
       if (!meta) return;
       if (meta.model) acc.model = meta.model;
@@ -239,7 +251,11 @@ export const openaiResponsesConfig: ProviderConfig = {
     const add = (id: string, name: string, args: unknown): void => {
       const ids = (acc._commitToolCallIds ??= new Set());
       if (ids.has(id)) return;
+      if (typeof args !== 'string') return;
+      const bytes = Buffer.byteLength(args, 'utf8');
+      if (bytes > MAX_COMMIT_TOOL_ARGS_BYTES || (acc._commitToolArgsBytes ?? 0) + bytes > MAX_COMMIT_TOOL_ARGS_BYTES || ids.size >= MAX_COMMIT_TOOL_CALLS) return;
       ids.add(id);
+      acc._commitToolArgsBytes = (acc._commitToolArgsBytes ?? 0) + bytes;
       (acc._commitToolCalls ??= []).push({ name, args });
     };
     if (c.type === 'response.function_call_arguments.done' && typeof c.item_id === 'string' && typeof c.arguments === 'string') {

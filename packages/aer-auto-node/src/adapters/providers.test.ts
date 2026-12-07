@@ -185,6 +185,68 @@ describe('OpenAI Responses policy coverage', () => {
     expect(completed).toMatchObject({ ok: false, outcome: 'partial', response_captured: false });
     expect(completed?.['response_tag']).toBeUndefined();
   });
+
+  it('marks a resolved incomplete Responses object partial without tagging its text', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const wrapped = wrapCreate(async () => ({ status: 'incomplete', model: 'gpt-4o', output: [
+      { type: 'message', content: [{ type: 'output_text', text: 'private fragment' }] },
+    ] }), openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    await wrapped({ model: 'gpt-4o', input: 'prompt' });
+    await Promise.resolve();
+    const completed = events.find((e) => e.event_type === 'llm.completed')?.payload;
+    expect(completed).toMatchObject({ ok: false, outcome: 'partial', response_captured: false });
+    expect(completed?.['response_tag']).toBeUndefined();
+  });
+
+  it.each(['response.incomplete', 'missing terminal'])('marks %s stream partial without tagging fragment', async (terminal) => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const stream = { async *[Symbol.asyncIterator]() {
+      yield { type: 'response.output_text.delta', delta: 'private fragment' };
+      if (terminal === 'response.incomplete') yield { type: 'response.incomplete', response: { status: 'incomplete', model: 'gpt-4o', output: [] } };
+    } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'prompt', stream: true })) { /* consume */ }
+    const completed = events.find((e) => e.event_type === 'llm.completed')?.payload;
+    expect(completed).toMatchObject({ ok: false, outcome: 'partial', response_captured: false });
+    expect(completed?.['response_tag']).toBeUndefined();
+  });
+
+  it('does not tag a streamed function call whose complete arguments exceed the memory cap', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const huge = 'x'.repeat(2 * 1024 * 1024);
+    const stream = { async *[Symbol.asyncIterator]() {
+      yield { type: 'response.output_item.added', item: { type: 'function_call', id: 'item-1', name: 'lookup' } };
+      yield { type: 'response.function_call_arguments.done', item_id: 'item-1', arguments: huge };
+      yield { type: 'response.completed', response: { model: 'gpt-4o', output: [] } };
+    } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'prompt', stream: true })) { /* consume */ }
+    const selected = events.find((e) => e.event_type === 'tool.selected')?.payload;
+    expect(selected).toMatchObject({ tool: 'lookup' });
+    expect(selected?.['tool_args_tag']).toBeUndefined();
+  });
+
+  it('caps total retained streamed function arguments across calls', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const args = 'x'.repeat(600 * 1024);
+    const stream = { async *[Symbol.asyncIterator]() {
+      for (const [id, name] of [['item-1', 'first'], ['item-2', 'second']]) {
+        yield { type: 'response.output_item.added', item: { type: 'function_call', id, name } };
+        yield { type: 'response.function_call_arguments.done', item_id: id, arguments: args };
+      }
+      yield { type: 'response.completed', response: { model: 'gpt-4o', output: [] } };
+    } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'prompt', stream: true })) { /* consume */ }
+    const selected = events.filter((e) => e.event_type === 'tool.selected').map((e) => e.payload);
+    expect(selected).toHaveLength(2);
+    expect(selected[0]?.['tool_args_tag']).toBe(toolArgsTag(key, 'first', args));
+    expect(selected[1]?.['tool_args_tag']).toBeUndefined();
+  });
 });
 
 describe('anthropicConfig extractors', () => {

@@ -92,6 +92,10 @@ export interface ProviderConfig {
   provider: string;
   /** A resolved provider object can report a failed model run without rejecting. */
   isFailedResponse?: (response: unknown) => boolean;
+  /** A resolved provider object may contain only a partial answer. */
+  isPartialResponse?: (response: unknown) => boolean;
+  /** Provider streams that require an explicit terminal success event. */
+  streamRequiresTerminal?: true;
   /**
    * The SDK is a Stainless-generated client (openai, @anthropic-ai/sdk): the
    * resource keeps its client on `_client`, and the client awaits its own
@@ -409,7 +413,8 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
         afterCallPolicy(res);
         return;
       }
-      stats?.record(cfg.provider, 'ok');
+      const partial = safe(() => cfg.isPartialResponse?.(response) ?? false) === true;
+      stats?.record(cfg.provider, partial ? 'error' : 'ok');
       // Commitment fields (ADR-011): join key + response commitment. Response text
       // is read only on the commitment path, HMACed, and never emitted. Only
       // attached when a commitment key is configured, so no-key bundles are byte
@@ -418,10 +423,10 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
       // request triggered).
       let commitFields: Record<string, unknown> = {};
       if (commit) {
-        const text = safe(() => cfg.extractResponseText?.(response) ?? null);
+        const text = partial ? null : safe(() => cfg.extractResponseText?.(response) ?? null);
         const respTag = text != null ? safe(() => responseTag(commit.key, text)) : null;
         commitFields = {
-          outcome: 'ok',
+          outcome: partial ? 'partial' : 'ok',
           ...(respTag ? { response_tag: respTag } : { response_captured: false }),
         };
       }
@@ -429,7 +434,7 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
         event_type: 'llm.completed',
         payload: {
           provider: cfg.provider,
-          ok: true,
+          ok: !partial,
           request_ref: requestRef,
           ...(res?.model ?? req?.model ? { model: res?.model ?? req?.model } : {}),
           ...(req?.streaming ? { streaming: true } : {}),
@@ -443,7 +448,7 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
       // tool.selected with a tool_args_tag over the parsed arguments. Falls back to
       // NAME-only tool.selected when no key is set or no args are extractable, so
       // the no-commit path is byte-for-byte unchanged.
-      const toolCalls = commit ? safe(() => cfg.extractToolCalls?.(response) ?? null) : null;
+      const toolCalls = commit && !partial ? safe(() => cfg.extractToolCalls?.(response) ?? null) : null;
       if (toolCalls && toolCalls.length > 0) {
         for (const call of toolCalls) {
           stats?.record(cfg.provider, 'tool');
@@ -598,7 +603,10 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
           const tapped = tapAsyncIterable(
             resolved,
             fold,
-            (acc, errored, interrupted) => { if (errored || acc?._providerFailed) emitError(); else emitStreamCompleted(acc, startedAt, interrupted); },
+            (acc, errored, interrupted) => {
+              if (errored || acc?._providerFailed) emitError();
+              else emitStreamCompleted(acc, startedAt, interrupted || acc?._providerIncomplete || (cfg.streamRequiresTerminal === true && !acc?._providerCompleted));
+            },
           );
           if (tapped) return; // completion deferred to stream end
         }
