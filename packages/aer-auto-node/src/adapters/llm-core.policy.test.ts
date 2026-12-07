@@ -92,6 +92,18 @@ describe('wrapCreate policy enforcement: report mode', () => {
 });
 
 describe('wrapCreate policy enforcement: budgets', () => {
+  it('refuses a later SDK call after an observed token overage in block mode', async () => {
+    const { capture, events } = capt();
+    const original = vi.fn(async () => ({ model: 'm', usage: { in: 4, out: 4 } }));
+    const opt = policyOpt(events, policy({ mode: 'block', llm: { max_tokens_per_session: 5 } }));
+    const wrapped = wrapCreate(original, cfg, capture, undefined, opt);
+    await wrapped({ model: 'm' });
+    await Promise.resolve();
+    expect(() => wrapped({ model: 'm' })).toThrow(AerPolicyError);
+    expect(original).toHaveBeenCalledTimes(1);
+    expect(events.filter((e) => e.event_type === 'policy.violation' && e.payload['rule'] === 'token_budget')).toHaveLength(2);
+  });
+
   it('emits a call_budget violation in report mode when calls exceed the max', async () => {
     const { capture, events } = capt();
     const opt = policyOpt(events, policy({ mode: 'report', llm: { max_calls_per_session: 1 } }));

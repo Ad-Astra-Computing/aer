@@ -359,8 +359,9 @@ and tokens per session. It runs in one of three modes:
 - **block**: the collector throws `AerPolicyError` before the SDK call happens, so
   the offending call is never sent. Your own `try/catch` around the LLM call sees
   it. Token budgets are the one exception: tokens are known only after a response,
-  so a token overage is always reported after the fact and never retroactively
-  thrown.
+  so the response that crosses the budget is reported after the fact. Once
+  observed usage exceeds the budget, later calls in that session are refused.
+  Calls without provider token usage cannot be counted toward this budget.
 
 When a policy is in effect the collector records one `policy.applied` event so the
 signed record shows which policy governed the run, and a `policy.violation` event

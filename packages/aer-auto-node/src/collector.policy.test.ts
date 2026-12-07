@@ -165,6 +165,10 @@ describe('collector usage-policy enforcement', () => {
 
     const budget = emitted().find((e) => e.event_type === 'policy.violation');
     expect(budget?.payload).toMatchObject({ rule: 'token_budget', observed: 8, action: 'block' });
+    expect(() => proto.create({ model: 'gpt-4o' })).toThrow(AerPolicyError);
+    expect(original).toHaveBeenCalledTimes(1);
+    await collector.session.flush();
+    expect(emitted().filter((e) => e.event_type === 'policy.violation' && e.payload['rule'] === 'token_budget')).toHaveLength(2);
   });
 
   it('fetches the policy when the collector starts, so the first SDK call is governed', async () => {

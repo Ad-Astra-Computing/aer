@@ -155,7 +155,7 @@ export class PolicyEnforcer {
   }
 
   /**
-   * Evaluate the pre-call rules (model allow/deny + call budget) and increment
+   * Evaluate the pre-call rules (model allow/deny + observed token and call budgets) and increment
    * the call count. Returns every violation; in block mode the first blocking
    * violation is also returned as `block` (the caller throws AerPolicyError and
    * must NOT invoke the SDK). Never throws.
@@ -180,6 +180,14 @@ export class PolicyEnforcer {
       violations.push({ rule: 'model_denied', action, ...(model !== undefined ? { model } : {}) });
     } else if (allowed && allowed.length > 0 && !(model !== undefined && matchModel(allowed, model))) {
       violations.push({ rule: 'model_not_allowed', action, ...(model !== undefined ? { model } : {}) });
+    }
+
+    // The response that crosses a token budget cannot be recalled. In block
+    // mode, refuse later requests once its observed usage is over the limit.
+    // Missing provider usage remains unknown, never guessed from content.
+    const maxTokens = llm.max_tokens_per_session;
+    if (action === 'block' && maxTokens !== undefined && this.tokens > maxTokens) {
+      violations.push({ rule: 'token_budget', limit: maxTokens, observed: this.tokens, action });
     }
 
     // Call budget: increment first, then compare. Exceeding (not reaching) the
