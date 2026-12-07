@@ -196,10 +196,10 @@ export class PolicyEnforcer {
     }
 
     // The response that crosses a token budget cannot be recalled. In block
-    // mode, refuse later requests once its observed usage is over the limit.
+    // mode, refuse later requests once observed usage has exhausted the limit.
     // Missing provider usage remains unknown, never guessed from content.
     const maxTokens = llm.max_tokens_per_session;
-    if (action === 'block' && maxTokens !== undefined && this.tokens > maxTokens) {
+    if (action === 'block' && maxTokens !== undefined && this.tokens >= maxTokens) {
       violations.push({ rule: 'token_budget', limit: maxTokens, observed: this.tokens, action });
     }
 

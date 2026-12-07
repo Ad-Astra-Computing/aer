@@ -142,6 +142,18 @@ describe('PolicyEnforcer.beforeCall: call budget', () => {
 });
 
 describe('PolicyEnforcer.afterCall: token budget', () => {
+  it('does not dispatch another call after observed usage exactly exhausts the budget', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 5 } }));
+    expect(e.beforeCall('m').block).toBeNull();
+    expect(e.afterCall(2, 3)).toEqual([]);
+    expect(e.beforeCall('m').block).toMatchObject({ rule: 'token_budget', limit: 5, observed: 5 });
+  });
+
+  it('does not dispatch the first call when the token budget is zero', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 0 } }));
+    expect(e.beforeCall('m').block).toMatchObject({ rule: 'token_budget', limit: 0, observed: 0 });
+  });
+
   it('blocks the next call once an observed response has exceeded the token budget', () => {
     const e = enforcer(policy({ mode: 'block', llm: { max_tokens_per_session: 5 } }));
     expect(e.beforeCall('m').block).toBeNull();
