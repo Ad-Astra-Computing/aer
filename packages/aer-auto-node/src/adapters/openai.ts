@@ -147,6 +147,50 @@ export const openaiResponsesConfig: ProviderConfig = {
   provider: 'openai',
   stainlessClient: true,
   extractRequest: openaiConfig.extractRequest,
+  extractResponseText(response) {
+    const output = (response as { output?: unknown } | null)?.output;
+    if (!Array.isArray(output)) return null;
+    const parts: string[] = [];
+    for (const item of output) {
+      if (!item || typeof item !== 'object' || (item as { type?: unknown }).type !== 'message') continue;
+      const content = (item as { content?: unknown }).content;
+      if (!Array.isArray(content)) continue;
+      for (const part of content) {
+        if (part && typeof part === 'object' && (part as { type?: unknown }).type === 'output_text') {
+          const text = (part as { text?: unknown }).text;
+          if (typeof text === 'string') parts.push(text);
+        }
+      }
+    }
+    return parts.length > 0 ? parts.join('') : null;
+  },
+  extractStreamText(chunk) {
+    const c = chunk as { type?: unknown; delta?: unknown } | null;
+    return c?.type === 'response.output_text.delta' && typeof c.delta === 'string' ? c.delta : null;
+  },
+  extractToolCalls(response) {
+    const output = (response as { output?: unknown } | null)?.output;
+    if (!Array.isArray(output)) return null;
+    const calls: Array<{ name: string; args: unknown }> = [];
+    for (const item of output) {
+      if (item && typeof item === 'object' && (item as { type?: unknown }).type === 'function_call') {
+        const call = item as { name?: unknown; arguments?: unknown };
+        if (typeof call.name === 'string') calls.push({ name: call.name, args: call.arguments });
+      }
+    }
+    return calls.length > 0 ? calls : null;
+  },
+  extractToolResults(args) {
+    const input = (args[0] as { input?: unknown } | null)?.input;
+    if (!Array.isArray(input)) return null;
+    const results: Array<{ content: unknown }> = [];
+    for (const item of input) {
+      if (item && typeof item === 'object' && (item as { type?: unknown }).type === 'function_call_output') {
+        results.push({ content: (item as { output?: unknown }).output });
+      }
+    }
+    return results.length > 0 ? results : null;
+  },
   extractResponse(response) {
     const r = response as { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown }; output?: unknown; status?: unknown } | null;
     if (!r || typeof r !== 'object' || (!('output' in r) && !('usage' in r))) return null;
@@ -168,7 +212,9 @@ export const openaiResponsesConfig: ProviderConfig = {
   extractStreamChunk(chunk, acc) {
     const c = chunk as { type?: unknown; response?: { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown }; output?: unknown } } | null;
     if (!c || typeof c !== 'object') return;
-    if (c.type === 'response.completed' || c.type === 'response.incomplete') {
+    if (c.type === 'response.failed') {
+      acc._providerFailed = true;
+    } else if (c.type === 'response.completed' || c.type === 'response.incomplete') {
       const meta = openaiResponsesConfig.extractResponse(c.response);
       if (!meta) return;
       if (meta.model) acc.model = meta.model;
@@ -191,6 +237,7 @@ export function installOpenAIAdapter(capture: Capture, deps: AdapterDeps = {}, s
   const uninstalls = [
     proto && patchMethod(proto, 'create', (orig) => wrapCreate(orig, openaiConfig, capture, stats, policy, commit), 'openai'),
     responsesProto && patchMethod(responsesProto, 'create', (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit), 'openai-responses'),
+    responsesProto && patchMethod(responsesProto, 'compact', (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit), 'openai-responses-compact'),
   ].filter((u): u is () => void => typeof u === 'function');
   return { enabled: uninstalls.length > 0, uninstall: () => { for (const u of uninstalls) u(); } };
 }

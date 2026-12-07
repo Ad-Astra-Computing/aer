@@ -91,6 +91,17 @@ export async function patchRemainingCopies(
             uninstalls.push(uninstall);
             if (!enabled.includes(name)) enabled.push(name);
           }
+          if (name === 'openai' && variant.symbol === 'openai-responses') {
+            const compact = patchMethod(
+              proto, 'compact',
+              (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit),
+              'openai-responses-compact',
+            );
+            if (compact) {
+              uninstalls.push(compact);
+              if (!enabled.includes(name)) enabled.push(name);
+            }
+          }
         }
       }
     } catch {

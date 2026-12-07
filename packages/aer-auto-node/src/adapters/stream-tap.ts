@@ -7,6 +7,8 @@
 // content deltas, prompts, or tool arguments (ADR-008: bodies-OFF is absolute).
 
 export interface StreamAccumulator {
+  /** Provider terminal failure event observed in a stream that otherwise ended normally. */
+  _providerFailed?: boolean;
   model?: string;
   input_tokens?: number;
   output_tokens?: number;

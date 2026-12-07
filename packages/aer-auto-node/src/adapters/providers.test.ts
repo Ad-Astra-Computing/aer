@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { openaiConfig, openaiResponsesConfig, installOpenAIAdapter } from './openai.js';
 import { PolicyEnforcer, AerPolicyError } from '../policy.js';
+import { wrapCreate } from './llm-core.js';
+import { responseTag, toolArgsTag } from '../commitment.js';
 import { anthropicConfig, installAnthropicAdapter } from './anthropic.js';
 import type { StreamAccumulator } from './stream-tap.js';
 import type { CollectorEvent } from '../session.js';
@@ -72,6 +74,18 @@ describe('OpenAI Responses policy coverage', () => {
     installed.uninstall();
   });
 
+  it('blocks Responses.compact before SDK dispatch', () => {
+    let dispatched = 0;
+    const responses = { create: () => Promise.resolve({}), compact: (_p: unknown) => { dispatched++; return Promise.resolve({}); } };
+    const events: CollectorEvent[] = [];
+    const enforcer = new PolicyEnforcer({ policy_id: 'p1', version: 1, mode: 'block', on_unavailable: 'fail_open', llm: { denied_models: ['gpt-*'] } });
+    const installed = installOpenAIAdapter((e) => events.push(e), { resolveProto: () => null, resolveResponsesProto: () => responses }, undefined,
+      { enforcer, emit: (event_type, payload) => events.push({ event_type, payload }) });
+    expect(() => responses.compact({ model: 'gpt-4o' })).toThrow(AerPolicyError);
+    expect(dispatched).toBe(0);
+    installed.uninstall();
+  });
+
   it('extracts Responses usage and tool names without content', () => {
     const result = openaiResponsesConfig.extractResponse({ model: 'gpt-4o', usage: { input_tokens: 3, output_tokens: 4 }, output: [
       { type: 'message', content: [{ type: 'output_text', text: 'secret' }] },
@@ -89,6 +103,45 @@ describe('OpenAI Responses policy coverage', () => {
     ]);
     expect(acc).toMatchObject({ model: 'gpt-4o', input_tokens: 3, output_tokens: 4, tool_names: ['lookup'] });
     expect(JSON.stringify(acc)).not.toContain('secret');
+  });
+
+  it('commits Responses input, output text and function arguments', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const response = { model: 'gpt-4o', usage: { input_tokens: 2, output_tokens: 3 }, output: [
+      { type: 'message', content: [{ type: 'output_text', text: 'secret answer' }] },
+      { type: 'function_call', name: 'lookup', arguments: '{"q":"secret"}' },
+    ] };
+    const wrapped = wrapCreate(async () => response, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    await wrapped({ model: 'gpt-4o', input: 'secret prompt' });
+    await Promise.resolve();
+    expect(events.find((e) => e.event_type === 'llm.prompt_committed')?.payload['wire_canon_tag']).toMatch(/^[0-9a-f]{64}$/);
+    expect(events.find((e) => e.event_type === 'llm.completed')?.payload['response_tag']).toBe(responseTag(key, 'secret answer'));
+    expect(events.find((e) => e.event_type === 'tool.selected')?.payload['tool_args_tag']).toBe(toolArgsTag(key, 'lookup', '{"q":"secret"}'));
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('records a failed Responses stream as an error completion', async () => {
+    const events: CollectorEvent[] = [];
+    const stream = { async *[Symbol.asyncIterator]() { yield { type: 'response.failed', response: { error: { message: 'secret' } } }; } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e));
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'secret', stream: true })) { /* consume */ }
+    expect(events.find((e) => e.event_type === 'llm.completed')?.payload).toMatchObject({ ok: false, error: true });
+    expect(JSON.stringify(events)).not.toContain('secret');
+  });
+
+  it('commits streamed Responses text when the host consumes it', async () => {
+    const key = Buffer.alloc(32, 7);
+    const events: CollectorEvent[] = [];
+    const stream = { async *[Symbol.asyncIterator]() {
+      yield { type: 'response.output_text.delta', delta: 'secret ' };
+      yield { type: 'response.output_text.delta', delta: 'answer' };
+      yield { type: 'response.completed', response: { model: 'gpt-4o', usage: { input_tokens: 2, output_tokens: 3 }, output: [] } };
+    } };
+    const wrapped = wrapCreate(async () => stream, openaiResponsesConfig, (e) => events.push(e), undefined, undefined, { key, kid: 'test-kid' });
+    for await (const _ of await wrapped({ model: 'gpt-4o', input: 'prompt', stream: true })) { /* consume */ }
+    expect(events.find((e) => e.event_type === 'llm.completed')?.payload['response_tag']).toBe(responseTag(key, 'secret answer'));
+    expect(JSON.stringify(events)).not.toContain('secret');
   });
 });
 

@@ -575,7 +575,7 @@ export function wrapCreate(original: AnyFn, cfg: ProviderConfig, capture: Captur
           const tapped = tapAsyncIterable(
             resolved,
             fold,
-            (acc, errored) => { if (errored) emitError(); else emitStreamCompleted(acc, startedAt); },
+            (acc, errored) => { if (errored || acc?._providerFailed) emitError(); else emitStreamCompleted(acc, startedAt); },
           );
           if (tapped) return; // completion deferred to stream end
         }
