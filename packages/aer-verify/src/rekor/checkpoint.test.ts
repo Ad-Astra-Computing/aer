@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { parseCheckpoint, verifyCheckpoint, keyHint, keyHintHex, type CheckpointKey } from './checkpoint.js';
 import { base64ToBytes, bytesToBase64 } from '../bytes.js';
 import { rawEd25519ToSpki, subtleEd25519Verify } from '../keys.js';
-import { createInMemorySigner } from '@aer/aer-generator';
+import { createInMemorySigner } from '@aer-oss/attestation-test-utils';
 import {
   REKOR_V1_SPKI_B64,
   REKOR_V1_NAME,
