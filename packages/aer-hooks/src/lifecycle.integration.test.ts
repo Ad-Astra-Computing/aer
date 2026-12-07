@@ -31,7 +31,9 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  for (const c of caches) rmSync(c, { recursive: true, force: true });
+  // A fail-open hook can leave its short-lived delivery worker writing to this
+  // cache after the hook exits. Retry ENOTEMPTY while that worker winds down.
+  for (const c of caches) rmSync(c, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 });
 });
 
 function freshCache(): string {
