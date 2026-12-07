@@ -308,6 +308,72 @@ export default function register(registry, env) {
     c.note(`racing calls settled after ${r.json.ms} ms`);
   });
 
+  llmCase('usage policy: packed SDKs honor model case, environment scope and child agent identity', async (c, nm) => {
+    const sink = await c.sink();
+    const k = canaries('LLMPARITY');
+    const provider = await startProvider(c, k);
+    const ids = IDS();
+    const childId = randomUUID();
+    const otherEnv = randomUUID();
+    sink.policies.set(ids.agent_id, {
+      policy_id: randomUUID(), version: 1, mode: 'block', on_unavailable: 'fail_open',
+      scope: { environment_id: ids.env_id },
+      llm: { denied_models: ['GPT-*'], max_calls_per_session: 1 },
+    });
+    sink.policies.set(childId, {
+      policy_id: randomUUID(), version: 1, mode: 'block', on_unavailable: 'fail_open',
+      scope: { environment_id: otherEnv },
+      llm: { denied_models: ['CLAUDE-*'] },
+    });
+    const r = await runWorkload(c, {
+      nodeModules: nm,
+      config: { ...ids, base_url: sink.url, session: { strategy: 'task', requireTask: true } },
+      env: { MX: JSON.stringify(k), PROVIDER: provider.url, CHILD_ID: childId, OTHER_ENV: otherEnv },
+      workload: `
+        import OpenAI from 'openai';
+        import Anthropic from '@anthropic-ai/sdk';
+        import { withAerSession, AerPolicyError } from '${PKG}';
+        const k = JSON.parse(process.env.MX);
+        const openai = new OpenAI({ apiKey: 'sk-' + k.secret, baseURL: process.env.PROVIDER + '/v1', maxRetries: 0 });
+        const anthropic = new Anthropic({ apiKey: 'sk-ant-' + k.secret, baseURL: process.env.PROVIDER, maxRetries: 0 });
+        const msgs = [{ role: 'user', content: k.prompt }];
+        const result = async (call) => {
+          try { await call(); return 'sent'; }
+          catch (err) { return err instanceof AerPolicyError ? 'blocked:' + err.rule : 'error:' + (err?.message ?? err); }
+        };
+        const parent = await withAerSession({}, async () => ({
+          denied: await result(() => openai.chat.completions.create({ model: 'gpt-denied-1', messages: msgs })),
+          allowed: await result(() => anthropic.messages.create({ model: 'claude-allowed-1', max_tokens: 16, messages: msgs })),
+          exhausted: await result(() => anthropic.messages.create({ model: 'claude-allowed-2', max_tokens: 16, messages: msgs })),
+        }));
+        const outside = await withAerSession({ envId: process.env.OTHER_ENV }, async () =>
+          result(() => openai.chat.completions.create({ model: 'gpt-outside-1', messages: msgs })));
+        const child = await withAerSession({ agentId: process.env.CHILD_ID, envId: process.env.OTHER_ENV }, async () => ({
+          denied: await result(() => anthropic.messages.create({ model: 'claude-denied-1', max_tokens: 16, messages: msgs })),
+          allowed: await result(() => openai.chat.completions.create({ model: 'gpt-child-1', messages: msgs })),
+        }));
+        const childOutside = await withAerSession({ agentId: process.env.CHILD_ID }, async () =>
+          result(() => anthropic.messages.create({ model: 'claude-child-outside-1', max_tokens: 16, messages: msgs })));
+        console.log(JSON.stringify({ parent, outside, child, childOutside }));
+      `,
+    });
+    c.assert.exit(r, 0, 'workload');
+    c.assert.equal(JSON.stringify(r.json?.parent), JSON.stringify({
+      denied: 'blocked:model_denied', allowed: 'sent', exhausted: 'blocked:call_budget',
+    }), 'parent environment: case-insensitive model deny and blocked attempts do not consume calls');
+    c.assert.equal(r.json?.outside, 'sent', 'parent policy does not govern another environment');
+    c.assert.equal(JSON.stringify(r.json?.child), JSON.stringify({ denied: 'blocked:model_denied', allowed: 'sent' }),
+      'child uses its own policy and case-insensitive model deny');
+    c.assert.equal(r.json?.childOutside, 'sent', 'child policy does not govern another environment');
+    c.assert.equal(JSON.stringify(provider.hits.map((h) => JSON.parse(h.body).model).sort()),
+      JSON.stringify(['claude-allowed-1', 'claude-child-outside-1', 'gpt-child-1', 'gpt-outside-1']),
+      'only permitted calls reached the provider');
+    c.assert.equal(sink.find('GET', /\/usage-policy$/).length, 2, 'one policy fetch per agent');
+    c.assert.equal(byType(sink.events(), 'policy.applied').length, 2, 'only matching sessions report an applied policy');
+    assertNoCanaries(sink.allText(), k);
+    c.note(`openai ${sdkVersion(nm, 'openai')}; @anthropic-ai/sdk ${sdkVersion(nm, '@anthropic-ai/sdk')}`);
+  });
+
   llmCase('usage policy token budget: an anthropic stream refuses the next openai SDK call', async (c, nm) => {
     const sink = await c.sink();
     const k = canaries('LLMTOKEN');
