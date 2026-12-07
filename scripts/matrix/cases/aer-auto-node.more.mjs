@@ -308,6 +308,54 @@ export default function register(registry, env) {
     c.note(`racing calls settled after ${r.json.ms} ms`);
   });
 
+  llmCase('usage policy token budget: an anthropic stream refuses the next openai SDK call', async (c, nm) => {
+    const sink = await c.sink();
+    const k = canaries('LLMTOKEN');
+    const provider = await startProvider(c, k);
+    const ids = IDS();
+    const policyId = randomUUID();
+    sink.policies.set(ids.agent_id, {
+      policy_id: policyId, version: 1, mode: 'block', on_unavailable: 'fail_open',
+      llm: { max_tokens_per_session: 5 },
+    });
+    const r = await runWorkload(c, {
+      nodeModules: nm,
+      config: { ...ids, base_url: sink.url },
+      env: { MX: JSON.stringify(k), PROVIDER: provider.url },
+      workload: `
+        import OpenAI from 'openai';
+        import Anthropic from '@anthropic-ai/sdk';
+        import { AerPolicyError } from '${PKG}';
+        const k = JSON.parse(process.env.MX);
+        const anthropic = new Anthropic({ apiKey: 'sk-ant-' + k.secret, baseURL: process.env.PROVIDER, maxRetries: 0 });
+        const openai = new OpenAI({ apiKey: 'sk-' + k.secret, baseURL: process.env.PROVIDER + '/v1', maxRetries: 0 });
+        const stream = await anthropic.messages.create({ model: 'mx-model', max_tokens: 64, messages: [{ role: 'user', content: k.prompt }], stream: true });
+        let streamed = '';
+        for await (const ev of stream) if (ev.type === 'content_block_delta' && ev.delta.type === 'text_delta') streamed += ev.delta.text;
+        let second;
+        try { await openai.chat.completions.create({ model: 'mx-model', messages: [{ role: 'user', content: k.prompt }] }); second = 'sent'; }
+        catch (err) { second = err instanceof AerPolicyError ? 'blocked:' + err.rule : 'error:' + (err?.name ?? err); }
+        console.log(JSON.stringify({ first: streamed === k.result, second }));
+      `,
+    });
+    c.assert.exit(r, 0, 'workload');
+    c.assert.equal(r.json?.first, true, 'the crossing stream completed');
+    c.assert.equal(r.json?.second, 'blocked:token_budget', 'the following SDK call was refused');
+    c.assert.equal(provider.hits.length, 1, 'only the crossing call reached the provider');
+    assertLlm(c, sink, 'anthropic', { calls: 1, streaming: true });
+    const violations = byType(sink.events(), 'policy.violation');
+    c.assert.equal(violations.length, 2, 'post-call overage and pre-call refusal');
+    for (const event of violations) {
+      c.assert.equal(event.payload.policy_id, policyId, 'policy id');
+      c.assert.equal(event.payload.rule, 'token_budget', 'rule');
+      c.assert.equal(event.payload.action, 'block', 'action');
+      c.assert.equal(event.payload.observed, USAGE.input + USAGE.output, 'observed tokens');
+    }
+    assertNoCanaries(sink.allText(), k);
+    assertCompletedOnce(c, sink);
+    c.note(`@anthropic-ai/sdk ${sdkVersion(nm, '@anthropic-ai/sdk')}; openai ${sdkVersion(nm, 'openai')}`);
+  });
+
   llmCase('llm: vercel ai generateText and streamText through an openai provider, bodies-off', async (c, nm) => {
     const sink = await c.sink();
     const k = canaries('LLMVAI');
