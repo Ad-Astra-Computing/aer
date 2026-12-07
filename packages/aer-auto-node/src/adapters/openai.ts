@@ -142,17 +142,57 @@ export const openaiConfig: ProviderConfig = {
   },
 };
 
+/** OpenAI Responses uses a separate SDK resource and response schema. */
+export const openaiResponsesConfig: ProviderConfig = {
+  provider: 'openai',
+  stainlessClient: true,
+  extractRequest: openaiConfig.extractRequest,
+  extractResponse(response) {
+    const r = response as { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown }; output?: unknown; status?: unknown } | null;
+    if (!r || typeof r !== 'object' || (!('output' in r) && !('usage' in r))) return null;
+    const tool_names: string[] = [];
+    if (Array.isArray(r.output)) for (const item of r.output) {
+      if (item && typeof item === 'object' && (item as { type?: unknown }).type === 'function_call') {
+        const name = (item as { name?: unknown }).name;
+        if (typeof name === 'string') tool_names.push(name);
+      }
+    }
+    return {
+      ...(typeof r.model === 'string' ? { model: r.model } : {}),
+      ...(typeof r.usage?.input_tokens === 'number' ? { input_tokens: r.usage.input_tokens } : {}),
+      ...(typeof r.usage?.output_tokens === 'number' ? { output_tokens: r.usage.output_tokens } : {}),
+      ...(typeof r.status === 'string' ? { stop_reason: r.status } : {}),
+      tool_names,
+    };
+  },
+  extractStreamChunk(chunk, acc) {
+    const c = chunk as { type?: unknown; response?: { model?: unknown; usage?: { input_tokens?: unknown; output_tokens?: unknown }; output?: unknown } } | null;
+    if (!c || typeof c !== 'object') return;
+    if (c.type === 'response.completed' || c.type === 'response.incomplete') {
+      const meta = openaiResponsesConfig.extractResponse(c.response);
+      if (!meta) return;
+      if (meta.model) acc.model = meta.model;
+      if (meta.input_tokens !== undefined) acc.input_tokens = meta.input_tokens;
+      if (meta.output_tokens !== undefined) acc.output_tokens = meta.output_tokens;
+      if (meta.stop_reason) acc.stop_reason = meta.stop_reason;
+      for (const name of meta.tool_names) if (!acc.tool_names.includes(name)) acc.tool_names.push(name);
+    } else if (c.type === 'response.output_item.added') {
+      const item = (chunk as { item?: { type?: unknown; name?: unknown } }).item;
+      if (item?.type === 'function_call' && typeof item.name === 'string' && !acc.tool_names.includes(item.name)) acc.tool_names.push(item.name);
+    }
+  },
+};
+
 type Capture = (event: CollectorEvent) => void;
 
 export function installOpenAIAdapter(capture: Capture, deps: AdapterDeps = {}, stats?: AdapterStats, policy?: PolicyOptionSource, commit?: CommitOption): AdapterInstall {
   const proto = (deps.resolveProto ?? defaultResolveProto)();
-  if (!proto) return { enabled: false, uninstall: () => undefined };
-  const uninstall = patchMethod(proto, 'create', (orig) => wrapCreate(orig, openaiConfig, capture, stats, policy, commit), 'openai');
-  // enabled means patched, not merely present: collector.report says which
-  // adapters are recording, and an adapter that patched nothing records
-  // nothing.
-  if (!uninstall) return { enabled: false, uninstall: () => undefined };
-  return { enabled: true, uninstall };
+  const responsesProto = (deps.resolveResponsesProto ?? (deps.resolveProto ? () => null : defaultResolveResponsesProto))();
+  const uninstalls = [
+    proto && patchMethod(proto, 'create', (orig) => wrapCreate(orig, openaiConfig, capture, stats, policy, commit), 'openai'),
+    responsesProto && patchMethod(responsesProto, 'create', (orig) => wrapCreate(orig, openaiResponsesConfig, capture, stats, policy, commit), 'openai-responses'),
+  ].filter((u): u is () => void => typeof u === 'function');
+  return { enabled: uninstalls.length > 0, uninstall: () => { for (const u of uninstalls) u(); } };
 }
 
 export const OPENAI_PACKAGE = 'openai';
@@ -171,6 +211,19 @@ export function openaiProtoOf(mod: unknown): ProtoTarget | null {
   }
 }
 
+export function openaiResponsesProtoOf(mod: unknown): ProtoTarget | null {
+  try {
+    const m = mod as Record<string, unknown> | null;
+    const OpenAI = (m?.['default'] ?? m?.['OpenAI'] ?? m) as { Responses?: { prototype?: ProtoTarget } } | null;
+    const proto = OpenAI?.Responses?.prototype;
+    return proto && typeof proto.create === 'function' ? proto : null;
+  } catch { return null; }
+}
+
 function defaultResolveProto(): ProtoTarget | null {
   return openaiProtoOf(loadAppModule(OPENAI_PACKAGE));
+}
+
+function defaultResolveResponsesProto(): ProtoTarget | null {
+  return openaiResponsesProtoOf(loadAppModule(OPENAI_PACKAGE));
 }

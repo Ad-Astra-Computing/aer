@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { openaiConfig, installOpenAIAdapter } from './openai.js';
+import { openaiConfig, openaiResponsesConfig, installOpenAIAdapter } from './openai.js';
+import { PolicyEnforcer, AerPolicyError } from '../policy.js';
 import { anthropicConfig, installAnthropicAdapter } from './anthropic.js';
 import type { StreamAccumulator } from './stream-tap.js';
 import type { CollectorEvent } from '../session.js';
@@ -51,6 +52,43 @@ describe('openaiConfig extractors', () => {
     });
     // streamed tool arguments must never be captured
     expect(JSON.stringify(acc)).not.toContain('oslo');
+  });
+});
+
+describe('OpenAI Responses policy coverage', () => {
+  it('blocks a denied Responses.create call before the SDK dispatches it', () => {
+    let dispatched = 0;
+    const responses = { create: (_p: unknown) => { dispatched++; return Promise.resolve({}); } };
+    const events: CollectorEvent[] = [];
+    const enforcer = new PolicyEnforcer({ policy_id: 'p1', version: 1, mode: 'block', on_unavailable: 'fail_open', llm: { denied_models: ['gpt-*'] } });
+    const installed = installOpenAIAdapter((e) => events.push(e), {
+      resolveProto: () => null,
+      resolveResponsesProto: () => responses,
+    }, undefined, { enforcer, emit: (event_type, payload) => events.push({ event_type, payload }) });
+    expect(installed.enabled).toBe(true);
+    expect(() => responses.create({ model: 'gpt-4o', input: 'secret' })).toThrow(AerPolicyError);
+    expect(dispatched).toBe(0);
+    expect(events.map((e) => e.event_type)).toEqual(['policy.violation']);
+    installed.uninstall();
+  });
+
+  it('extracts Responses usage and tool names without content', () => {
+    const result = openaiResponsesConfig.extractResponse({ model: 'gpt-4o', usage: { input_tokens: 3, output_tokens: 4 }, output: [
+      { type: 'message', content: [{ type: 'output_text', text: 'secret' }] },
+      { type: 'function_call', name: 'lookup', arguments: '{"secret":true}' },
+    ] });
+    expect(result).toMatchObject({ model: 'gpt-4o', input_tokens: 3, output_tokens: 4, tool_names: ['lookup'] });
+    expect(JSON.stringify(result)).not.toContain('secret');
+  });
+
+  it('folds streamed Responses final usage without retaining text or arguments', () => {
+    const acc = foldAll(openaiResponsesConfig, [
+      { type: 'response.output_item.added', item: { type: 'function_call', name: 'lookup', arguments: 'secret' } },
+      { type: 'response.output_text.delta', delta: 'secret' },
+      { type: 'response.completed', response: { model: 'gpt-4o', status: 'completed', usage: { input_tokens: 3, output_tokens: 4 }, output: [] } },
+    ]);
+    expect(acc).toMatchObject({ model: 'gpt-4o', input_tokens: 3, output_tokens: 4, tool_names: ['lookup'] });
+    expect(JSON.stringify(acc)).not.toContain('secret');
   });
 });
 

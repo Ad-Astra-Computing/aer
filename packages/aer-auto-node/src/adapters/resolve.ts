@@ -13,6 +13,8 @@ export type ProtoTarget = Record<string, any>;
 export interface AdapterDeps {
   /** Override prototype resolution (tests inject a fake `{ create }`). */
   resolveProto?: () => ProtoTarget | null;
+  /** Override OpenAI Responses.prototype resolution independently of Chat Completions. */
+  resolveResponsesProto?: () => ProtoTarget | null;
 }
 
 export interface AdapterInstall {
