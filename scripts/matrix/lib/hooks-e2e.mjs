@@ -102,12 +102,16 @@ export async function assertOneCompletedRecord(c, sink, { id, harness, waitMs = 
 }
 
 /**
- * A short private directory under /tmp. Some harnesses put a unix socket
+ * A short private directory. Some harnesses put a unix socket
  * under their home, and a socket path is limited to about 100 bytes, which
  * the matrix's own nested temp dirs can exceed.
  */
 export function shortTmp(c, prefix = 'mx-') {
-  const base = existsSync('/tmp') ? '/tmp' : dirname(c.root);
+  // The matrix can point this at a short symlink on a roomy filesystem when
+  // /tmp is too small for a real harness's daemon state.
+  const override = process.env.MX_SHORT_TMP;
+  const base = override && override.length <= 24 && existsSync(override)
+    ? override : existsSync('/tmp') ? '/tmp' : dirname(c.root);
   const dir = mkdtempSync(join(base, prefix));
   c.cleanup(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
