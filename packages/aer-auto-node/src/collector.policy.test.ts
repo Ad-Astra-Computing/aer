@@ -40,6 +40,45 @@ function policy(over: Partial<UsagePolicy> = {}): UsagePolicy {
 }
 
 describe('collector usage-policy enforcement', () => {
+  it('keeps parent and child agent policies separate across real OpenAI and Anthropic adapters', async () => {
+    const openaiOriginal = vi.fn(async () => ({ model: 'GPT-4o', usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+    const anthropicOriginal = vi.fn(async () => ({ model: 'claude-sonnet-4', usage: { input_tokens: 1, output_tokens: 1 }, content: [] }));
+    const openai = fakeProto(openaiOriginal);
+    const anthropic = fakeProto(anthropicOriginal);
+    const fetcher = vi.fn(async ({ agentId }: { agentId?: string }) => policy({
+      policy_id: agentId === 'child-agent' ? 'child-policy' : 'parent-policy',
+      llm: { denied_models: agentId === 'child-agent' ? ['GPT-*'] : ['CLAUDE-*'] },
+    }));
+    const collector = createCollector(
+      resolveConfig({ env: { AER_API_KEY: 'k', AER_AGENT_ID: 'parent-agent' }, configFile: { session: { strategy: 'task' } } }),
+      {
+        transport: recordingTransport().transport,
+        patchInstaller: false,
+        adapterInstaller: (capture, adapters, policyOption) => installAdapters(capture, adapters, {
+          openai: { resolveProto: () => openai },
+          anthropic: { resolveProto: () => anthropic },
+        }, policyOption),
+        sessionTransportFactory: () => recordingTransport().transport,
+        policyFetcher: fetcher,
+      },
+    );
+    await new Promise((r) => setTimeout(r, 0));
+
+    await expect(collector.withSession({ agentId: 'parent-agent' }, async () =>
+      openai.create({ model: 'GPT-4o' }))).resolves.toBeDefined();
+    await expect(collector.withSession({ agentId: 'parent-agent' }, async () =>
+      anthropic.create({ model: 'claude-sonnet-4' }))).rejects.toMatchObject({ rule: 'model_denied', policyId: 'parent-policy' });
+    await collector.withSession({ agentId: 'child-agent' }, async () => undefined);
+    await new Promise((r) => setTimeout(r, 0));
+    await expect(collector.withSession({ agentId: 'child-agent' }, async () =>
+      openai.create({ model: 'GPT-4o' }))).rejects.toMatchObject({ rule: 'model_denied', policyId: 'child-policy' });
+    await expect(collector.withSession({ agentId: 'child-agent' }, async () =>
+      anthropic.create({ model: 'claude-sonnet-4' }))).resolves.toBeDefined();
+    expect(openaiOriginal).toHaveBeenCalledTimes(1);
+    expect(anthropicOriginal).toHaveBeenCalledTimes(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
   it('enforces an environment-scoped policy only in its matching session environment', async () => {
     const original = vi.fn(async () => ({ model: 'claude-sonnet-4', usage: { prompt_tokens: 1, completion_tokens: 1 } }));
     const proto = fakeProto(original);
