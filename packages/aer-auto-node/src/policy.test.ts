@@ -105,6 +105,13 @@ describe('PolicyEnforcer.beforeCall: model rules', () => {
 });
 
 describe('PolicyEnforcer.beforeCall: call budget', () => {
+  it('does not consume a call slot when a block-mode model rule refuses dispatch', () => {
+    const e = enforcer(policy({ mode: 'block', llm: { denied_models: ['gpt-*'], max_calls_per_session: 1 } }));
+    expect(e.beforeCall('gpt-4o').block).toMatchObject({ rule: 'model_denied' });
+    expect(e.beforeCall('claude-sonnet-4').block).toBeNull();
+    expect(e.beforeCall('claude-sonnet-4').block).toMatchObject({ rule: 'call_budget', observed: 2 });
+  });
+
   it('emits call_budget when the call count EXCEEDS the max', () => {
     const e = enforcer(policy({ mode: 'block', llm: { max_calls_per_session: 2 } }));
     expect(e.beforeCall('m').block).toBeNull(); // call 1

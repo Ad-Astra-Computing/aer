@@ -191,6 +191,10 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
     const apply = (policy: import('./policy.js').UsagePolicy | null, unavailable = false): void => {
       delete state.awaiting;
       if (!policy) return;
+      // Match the API's resolveSessionPolicy: a scoped policy does not govern
+      // any session outside its environment, including an unknown environment.
+      if (policy.scope?.environment_id !== undefined
+        && policy.scope.environment_id !== (opts.envId ?? config.envId)) return;
       const enforcer = new PolicyEnforcer(policy, { unavailable });
       state.enforcer = enforcer;
       if (enforcer.active) {

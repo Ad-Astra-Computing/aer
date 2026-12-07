@@ -92,6 +92,18 @@ describe('wrapCreate policy enforcement: report mode', () => {
 });
 
 describe('wrapCreate policy enforcement: budgets', () => {
+  it('lets the first permitted SDK call through after a blocked model attempt', async () => {
+    const { capture, events } = capt();
+    const original = vi.fn(async () => ({ model: 'claude-sonnet-4', usage: { in: 1, out: 1 } }));
+    const opt = policyOpt(events, policy({ llm: { denied_models: ['gpt-*'], max_calls_per_session: 1 } }));
+    const wrapped = wrapCreate(original, cfg, capture, undefined, opt);
+
+    expect(() => wrapped({ model: 'gpt-4o' })).toThrow(AerPolicyError);
+    await expect(wrapped({ model: 'claude-sonnet-4' })).resolves.toBeDefined();
+    expect(() => wrapped({ model: 'claude-sonnet-4' })).toThrow(AerPolicyError);
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a later SDK call after an observed token overage in block mode', async () => {
     const { capture, events } = capt();
     const original = vi.fn(async () => ({ model: 'm', usage: { in: 4, out: 4 } }));

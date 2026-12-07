@@ -93,12 +93,18 @@ function parsePolicy(json: unknown): UsagePolicy | null {
   const rawMode = o['mode'];
   const mode: PolicyMode = VALID_MODES.includes(rawMode as PolicyMode) ? (rawMode as PolicyMode) : 'off';
   const onUnavailable = o['on_unavailable'] === 'fail_closed' ? 'fail_closed' : 'fail_open';
+  const rawScope = o['scope'];
+  if (rawScope !== undefined && (!rawScope || typeof rawScope !== 'object' || Array.isArray(rawScope))) return null;
+  const scope = rawScope as Record<string, unknown> | undefined;
+  const environmentId = scope?.['environment_id'];
+  if (environmentId !== undefined && (typeof environmentId !== 'string' || environmentId.length === 0)) return null;
   const llm = parseLlm(o['llm']);
   return {
     policy_id: policyId,
     version,
     mode,
     on_unavailable: onUnavailable,
+    ...(typeof environmentId === 'string' ? { scope: { environment_id: environmentId } } : {}),
     ...(llm ? { llm } : {}),
   };
 }

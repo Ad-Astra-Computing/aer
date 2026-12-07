@@ -40,6 +40,31 @@ function policy(over: Partial<UsagePolicy> = {}): UsagePolicy {
 }
 
 describe('collector usage-policy enforcement', () => {
+  it('enforces an environment-scoped policy only in its matching session environment', async () => {
+    const original = vi.fn(async () => ({ model: 'claude-sonnet-4', usage: { prompt_tokens: 1, completion_tokens: 1 } }));
+    const proto = fakeProto(original);
+    const collector = createCollector(
+      resolveConfig({ env: { AER_API_KEY: 'k', AER_AGENT_ID: 'agent-1' }, configFile: { session: { strategy: 'task' } } }),
+      {
+        transport: recordingTransport().transport,
+        patchInstaller: false,
+        adapterInstaller: adapterInstaller(proto),
+        sessionTransportFactory: () => recordingTransport().transport,
+        policyFetcher: async () => policy({
+          mode: 'block', scope: { environment_id: 'environment-a' },
+          llm: { denied_models: ['claude-*'] },
+        }),
+      },
+    );
+    await new Promise((r) => setTimeout(r, 0));
+
+    await expect(collector.withSession({ envId: 'environment-b' }, async () =>
+      proto.create({ model: 'claude-sonnet-4' }))).resolves.toBeDefined();
+    await expect(collector.withSession({ envId: 'environment-a' }, async () =>
+      proto.create({ model: 'claude-sonnet-4' }))).rejects.toMatchObject({ rule: 'model_denied' });
+    expect(original).toHaveBeenCalledTimes(1);
+  });
+
   it('block mode: a denied model throws AerPolicyError and never calls the SDK; emits policy.applied + policy.violation', async () => {
     const { transport, emitted } = recordingTransport();
     const original = vi.fn(async () => ({ model: 'gpt-4-vision', usage: { prompt_tokens: 1, completion_tokens: 1 } }));

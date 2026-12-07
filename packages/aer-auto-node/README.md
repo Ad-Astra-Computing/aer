@@ -345,6 +345,9 @@ A session for any other agent (`withAerSession({ agentId })`) fetches its
 agent's policy when the first such session starts. The answer is kept per
 agent for the whole process and shared by every session; each session still
 counts its own calls and tokens.
+An environment-scoped policy governs only sessions whose configured or
+`withAerSession` environment id matches its scope. A session without an
+environment id does not apply an environment-scoped policy.
 
 Each session keeps the policy it started with. A session started more than 5
 minutes after the last fetch for its agent starts a refresh and uses the

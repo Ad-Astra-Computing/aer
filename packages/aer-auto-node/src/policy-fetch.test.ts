@@ -22,6 +22,16 @@ function jsonResponse(status: number, body: unknown, headers: Record<string, str
 }
 
 describe('fetchUsagePolicy', () => {
+  it('retains environment scope and rejects an unreadable scope', async () => {
+    const base = { baseUrl: 'https://x', agentId: 'a', apiKey: 'k' };
+    const scoped = await fetchUsagePolicy({ ...base, fetchImpl: (async () =>
+      jsonResponse(200, { ...OK_POLICY, scope: { environment_id: 'environment-a' } })) as typeof fetch });
+    expect(scoped?.scope).toEqual({ environment_id: 'environment-a' });
+    const malformed = await fetchUsagePolicy({ ...base, fetchImpl: (async () =>
+      jsonResponse(200, { ...OK_POLICY, scope: { environment_id: 3 } })) as typeof fetch });
+    expect(malformed).toBeNull();
+  });
+
   it('GETs the agent usage-policy with the tenant bearer token', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, OK_POLICY));
     const policy = await fetchUsagePolicy({
