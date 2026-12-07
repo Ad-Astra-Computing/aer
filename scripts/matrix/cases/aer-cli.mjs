@@ -9,6 +9,7 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { canaries, assertNoCanaries, AssertionError } from '../lib/harness.mjs';
 import { mintEd25519 } from '../lib/keys.mjs';
 import { deadPort } from '../lib/sink.mjs';
+import { startPty, ptyUnavailable } from '../lib/pty.mjs';
 
 const PKG = '@adastracomputing/aer';
 const AUTO = '@adastracomputing/aer-auto-node';
@@ -311,6 +312,11 @@ export default function register(registry) {
   t.case('doctor --json exits 0 on a good setup and checks the live API', async (c) => {
     const sink = await c.sink();
     const { tenantId, agents } = withTenant(sink);
+    sink.route('GET', '/v1/usage', (req, res, ctx) => ctx.json(200, {
+      state: 'ok', new_sessions_allowed: true,
+      events: { used: 0, limit: 100, percent: 0 },
+      sessions: { used: 0, limit: 10, percent: 0 },
+    }));
     const home = c.home();
     const dir = await makeProject(c, { install: true, home });
     const agent = agents[0].agent_id;
@@ -321,6 +327,9 @@ export default function register(registry) {
     const rep = parseJson(c, r, 'doctor --json');
     c.assert.equal(rep.ok, true, 'ok');
     c.assert.equal(rep.checks.find((x) => x.name === 'agent_id')?.ok, true, 'agent_id check');
+    c.assert.equal(rep.checks.find((x) => x.name === 'usage cap')?.ok, true, 'usage cap check');
+    const usage = sink.find('GET', '/v1/usage');
+    c.assert.ok(usage.length >= 1 && usage.every((q) => bearerOf(q) === 'aer_doctor_key'), 'GET /v1/usage with the key');
     c.assert.ok(sink.find('GET', '/readyz').length >= 1, 'doctor did not probe /readyz');
     const authed = sink.find('GET', '/v1/agents');
     c.assert.ok(authed.length >= 1 && authed.every((q) => bearerOf(q) === 'aer_doctor_key'), 'GET /v1/agents with the key');
@@ -989,30 +998,39 @@ export default function register(registry) {
   });
 
   t.case('link without flags in a terminal offers a picker and writes the chosen agent', async (c) => {
-    // The picker runs only when stdin and stdout are a TTY, so this runs the
-    // CLI under a pseudo-terminal from util-linux script(1) and answers the
-    // prompt on its stdin.
-    const probe = await c.run('script', ['--version'], { env: c.env(c.home()) }).catch(() => null);
-    if (!probe || probe.code !== 0 || !/util-linux/.test(probe.stdout + probe.stderr)) return { skip: 'needs util-linux script(1) for a pseudo-terminal' };
+    const why = ptyUnavailable();
+    if (why) return { skip: why };
     const sink = await c.sink();
     const { tenantId, agents } = withTenant(sink);
     const home = c.home();
     storeCredential(home, sink.url, { api_key: 'aer_cli_link', tenant_id: tenantId });
     const proj = c.tmp('proj-');
     const env = c.env(home, { AER_BASE_URL: sink.url, TERM: 'dumb' });
-    const cmd = `${join(c.install.binDir, 'aer')} link`;
-    const r = await c.run('script', ['-qec', cmd, '/dev/null'], { cwd: proj, env, input: '1\n', timeoutMs: 60_000 });
-    c.assert.exit(r, 0, `aer link under a pty; output: ${r.stdout.slice(-300)}`);
-    c.assert.includes(r.stdout, 'Pick an agent', 'picker shown');
-    c.assert.includes(r.stdout, agents[1].agent_id, 'agents listed');
+    const bin = join(c.install.binDir, 'aer');
+    const pty = startPty(bin, ['link'], { cwd: proj, env });
+    c.cleanup(() => pty.kill());
+    c.assert.ok(await pty.waitFor(/Namethisenvironment/, 30_000), `environment prompt: ${pty.text()}`);
+    await pty.press('enter');
+    c.assert.ok(await pty.waitFor(/Pickanagent/, 30_000), `agent picker: ${pty.text()}`);
+    c.assert.includes(pty.raw, agents[1].agent_id, 'agents listed');
+    await pty.type('1');
+    await pty.press('enter');
+    const exit = await pty.waitExit(30_000);
+    c.assert.ok(exit && exit.code === 0, `aer link under a pty: ${pty.text().slice(-300)}`);
     const cfg = JSON.parse(readFileSync(join(proj, 'aer.config.json'), 'utf8'));
     c.assert.equal(cfg.agent_id, agents[1].agent_id, 'chosen agent');
     c.assert.equal(cfg.tenant_id, tenantId, 'tenant');
 
     const proj2 = c.tmp('proj-');
-    const bad = await c.run('script', ['-qec', cmd, '/dev/null'], { cwd: proj2, env, input: 'nope\n', timeoutMs: 60_000 });
-    c.assert.nonZero(bad, 'an answer that is not a number');
+    const bad = startPty(bin, ['link'], { cwd: proj2, env });
+    c.cleanup(() => bad.kill());
+    c.assert.ok(await bad.waitFor(/Namethisenvironment/, 30_000), `environment prompt: ${bad.text()}`);
+    await bad.press('enter');
+    c.assert.ok(await bad.waitFor(/Pickanagent/, 30_000), `agent picker: ${bad.text()}`);
+    await bad.type('nope');
+    await bad.press('enter');
+    const badExit = await bad.waitExit(30_000);
+    c.assert.ok(badExit && badExit.code !== 0, `invalid agent choice unexpectedly succeeded: ${bad.text().slice(-300)}`);
     c.assert.ok(!existsSync(join(proj2, 'aer.config.json')), 'a config was written without a choice');
   });
 }
-
