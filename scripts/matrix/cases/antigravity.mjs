@@ -248,7 +248,9 @@ export default function register(registry, env) {
     const { pty, screen } = await startAgyTui(c, w);
     await ask(pty, `Show input.txt and note it. ${k.prompt}`);
     c.assert.ok(await until(() => phases(sink).includes('session_end') || existsSync(join(w.proj, 'out.txt')), 90_000), `the turn never ran: ${screen()}`);
-    c.assert.ok(await pty.waitFor(new RegExp(k.result), 30_000), `no answer on screen: ${screen()}`);
+    // The TUI may redraw while streaming and split "CANARY" from the rest
+    // of the answer. The unique result suffix is absent from the prompt.
+    c.assert.ok(await pty.waitFor(new RegExp(k.result.slice('CANARY_'.length)), 30_000), `no answer on screen: ${screen()}`);
     await exitTui(c, pty, screen);
     assertToolsRan(c, w.model, w.proj, k);
     await assertOneCompletedRecord(c, sink, { id: w.id, harness: 'antigravity' });
