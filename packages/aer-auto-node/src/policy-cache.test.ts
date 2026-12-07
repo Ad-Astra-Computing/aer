@@ -88,11 +88,11 @@ describe('the per-process usage-policy cache', () => {
     const cache = createPolicyCache({ fetcher: () => { throw new Error('boom'); } });
     expect(() => cache.prefetch('a1')).not.toThrow();
     await expect(cache.settled('a1')).resolves.toBeUndefined();
-    expect(cache.peek('a1')).toEqual({ known: false });
+    expect(cache.peek('a1')).toEqual({ known: false, unavailable: true });
     const rejecting = createPolicyCache({ fetcher: async () => { throw new Error('boom'); } });
     rejecting.prefetch('a1');
     await expect(rejecting.settled('a1')).resolves.toBeUndefined();
-    expect(rejecting.peek('a1')).toEqual({ known: false });
+    expect(rejecting.peek('a1')).toEqual({ known: false, unavailable: true });
   });
 
   it('retries a failed first fetch after 30 s, and never offers a wait on a retry', async () => {
@@ -103,11 +103,11 @@ describe('the per-process usage-policy cache', () => {
     cache.prefetch('a1');
     await cache.settled('a1');
     now = 29_000;
-    expect(cache.peek('a1')).toEqual({ known: false });
+    expect(cache.peek('a1')).toEqual({ known: false, unavailable: true });
     expect(fetcher).toHaveBeenCalledTimes(1);
     now = 31_000;
     fail = false;
-    expect(cache.peek('a1')).toEqual({ known: false });
+    expect(cache.peek('a1')).toEqual({ known: false, unavailable: true });
     expect(fetcher).toHaveBeenCalledTimes(2);
     await cache.settled('a1');
     expect(cache.peek('a1')).toEqual({ known: true, policy: block });
@@ -153,10 +153,20 @@ describe('the per-process usage-policy cache', () => {
     const d = deferred<UsagePolicy | null>();
     const cache = createPolicyCache({ fetcher: () => d.promise });
     cache.prefetch('a1');
-    const seen: Array<UsagePolicy | null> = [];
-    cache.onSettled('a1', (p) => seen.push(p));
+    const seen: string[] = [];
+    cache.onSettled('a1', (outcome) => seen.push(outcome.status));
     d.resolve(block);
     await cache.settled('a1');
-    expect(seen).toEqual([block]);
+    expect(seen).toEqual(['policy']);
+  });
+
+  it('reports a missing policy separately from a failed fetch', async () => {
+    const none = createPolicyCache({ fetcher: async () => null });
+    const unavailable = createPolicyCache({ fetcher: async () => { throw new Error('down'); } });
+    const outcomes: string[] = [];
+    none.onSettled('a1', (outcome) => outcomes.push(outcome.status));
+    unavailable.onSettled('a1', (outcome) => outcomes.push(outcome.status));
+    await Promise.all([none.settled('a1'), unavailable.settled('a1')]);
+    expect(outcomes).toEqual(['none', 'unavailable']);
   });
 });

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.2
+
+### Patch Changes
+
+- [`00c33ff`](https://github.com/Ad-Astra-Computing/aer/commit/00c33ffe1392971b71129e1e13e491255167a538) - Use strict Ed25519 verification in the documented browser fallback so small-order keys cannot validate arbitrary messages.
+
+## 0.4.1
+
+### Patch Changes
+
+- [`76632bb`](https://github.com/Ad-Astra-Computing/aer/commit/76632bbce7cea7c01713c24332298828d2317f81) - Pin the Worker-compatible seed-form ML-DSA-65 production signing key. The previous key was never activated for issuance.
+
+## 0.4.0
+
+### Minor Changes
+
+- [`e1165c2`](https://github.com/Ad-Astra-Computing/aer/commit/e1165c2aca033192e3e73db4f1b4044c44c8b497) - Verify both Ed25519 and ML-DSA-65 signatures when a bundle carries a signed
+  `signature_profile` marker and its matching `integrity.pq` block. Require a
+  pinned ML-DSA public key, reject a removed PQ block, and support an external
+  `requirePq` policy. Existing Ed25519 bundles remain valid.
+  The CLI exposes that policy with `aer verify <id> --require-pq`.
+
 ## 0.3.0
 
 ### Minor Changes

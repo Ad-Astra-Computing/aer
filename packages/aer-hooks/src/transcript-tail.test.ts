@@ -229,20 +229,34 @@ describe('tailTranscript', () => {
     expect(result.events).toEqual([]);
   });
 
-  it('carries agentType/isSidechain for a subagent transcript entry', () => {
+  it('carries the observed agentId only for a sidechain transcript entry', () => {
     fs.writeFileSync(
       file,
       JSON.stringify({
         type: 'assistant',
         uuid: 'a1',
         isSidechain: true,
+        agentId: 'agent-42',
         agentType: 'code-reviewer',
         timestamp: '2026-09-01T00:00:00.000Z',
         message: { id: 'msg_sub', role: 'assistant', model: 'claude-opus-4-8', usage: { input_tokens: 1, output_tokens: 2 } },
       }) + '\n',
     );
     const result = tailTranscript({ transcriptPath: file, offset: 0, emittedMessageIds: [] });
-    expect(result.events[0]).toMatchObject({ isSidechain: true, agentType: 'code-reviewer' });
+    expect(result.events[0]).toMatchObject({ isSidechain: true, agentType: 'code-reviewer', harnessAgentId: 'agent-42' });
+  });
+
+  it('does not assign a parent entry or an invalid sidechain id to a subagent', () => {
+    const parent = JSON.parse(assistantLine({ id: 'parent', uuid: 'p1' })) as Record<string, unknown>;
+    parent['agentId'] = 'agent-42';
+    const invalid = JSON.parse(assistantLine({ id: 'sub', uuid: 's1' })) as Record<string, unknown>;
+    invalid['isSidechain'] = true;
+    invalid['agentId'] = '<secret value>';
+    fs.writeFileSync(file, JSON.stringify(parent) + '\n' + JSON.stringify(invalid) + '\n');
+    const result = tailTranscript({ transcriptPath: file, offset: 0, emittedMessageIds: [] });
+    expect(result.events).toHaveLength(2);
+    expect(result.events[0]!.harnessAgentId).toBeUndefined();
+    expect(result.events[1]!.harnessAgentId).toBeUndefined();
   });
 
   it('skips the entire entry when the model does not fit the identifier shape', () => {

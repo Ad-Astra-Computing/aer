@@ -1,6 +1,6 @@
 {
   "name": "@adastracomputing/aer",
-  "version": "0.5.0",
+  "version": "0.6.1",
   "description": "AER command line: wire auto-instrumentation into a project, ingest and import agent runs, and independently verify signed execution records",
   "type": "module",
   "private": false,
@@ -56,7 +56,7 @@
     "@types/node": "^22.20.4",
     "esbuild": "^0.28.0",
     "msw": "^3.0.0",
-    "tsx": "^4.23.13",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
   }

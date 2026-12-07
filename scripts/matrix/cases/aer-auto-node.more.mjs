@@ -236,7 +236,7 @@ export default function register(registry, env) {
       const k = canaries('LLMPOL');
       const provider = await startProvider(c, k);
       const ids = IDS();
-      sink.policies.set(ids.agent_id, { policy_id: randomUUID(), version: 1, mode: 'block', on_unavailable: 'fail_open', llm: { denied_models: ['mx-denied-*'] } });
+      sink.policies.set(ids.agent_id, { policy_id: randomUUID(), agent_id: ids.agent_id, version: 1, mode: 'block', on_unavailable: 'fail_open', llm: { denied_models: ['mx-denied-*'] } });
       const r = await runWorkload(c, {
         nodeModules: nm,
         config: { ...ids, base_url: sink.url },
@@ -263,7 +263,7 @@ export default function register(registry, env) {
     const k = canaries('LLMRACE');
     const provider = await startProvider(c, k);
     const ids = IDS();
-    sink.policies.set(ids.agent_id, { policy_id: randomUUID(), version: 1, mode: 'block', on_unavailable: 'fail_open', llm: { denied_models: ['mx-denied-*'] } });
+    sink.policies.set(ids.agent_id, { policy_id: randomUUID(), agent_id: ids.agent_id, version: 1, mode: 'block', on_unavailable: 'fail_open', llm: { denied_models: ['mx-denied-*'] } });
     // The policy answers 1.5 s late, so the workload's first calls are made
     // while it is in flight and must be held in the SDK's own request path.
     sink.route('GET', /\/usage-policy$/, async () => { await new Promise((r) => setTimeout(r, 1_500)); return false; });

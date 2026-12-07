@@ -5,6 +5,7 @@ describe('resolveConfig', () => {
   it('applies defaults with an empty env and no config file', () => {
     const cfg = resolveConfig({ env: {} });
     expect(cfg.disabled).toBe(false);
+    expect(cfg.requireUsagePolicy).toBe(false);
     expect(cfg.baseUrl).toBe('https://api.aer.run');
     expect(cfg.session).toEqual({ strategy: 'process', eager: false, requireTask: false });
     expect(cfg.capture.bodies).toBe(false);
@@ -42,6 +43,12 @@ describe('resolveConfig', () => {
     expect(resolveConfig({ env: { AER_DISABLE: 'true' } }).disabled).toBe(true);
     expect(resolveConfig({ env: { AER_DISABLE: '0' } }).disabled).toBe(false);
     expect(resolveConfig({ env: {} }).disabled).toBe(false);
+  });
+
+  it('requires a governing usage policy only when explicitly configured', () => {
+    expect(resolveConfig({ env: { AER_REQUIRE_USAGE_POLICY: '1' } }).requireUsagePolicy).toBe(true);
+    expect(resolveConfig({ env: {}, configFile: { require_usage_policy: true } }).requireUsagePolicy).toBe(true);
+    expect(resolveConfig({ env: { AER_REQUIRE_USAGE_POLICY: '0' }, configFile: { require_usage_policy: true } }).requireUsagePolicy).toBe(false);
   });
 
   it('reads non-secret identity from the config file', () => {

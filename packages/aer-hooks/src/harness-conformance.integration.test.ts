@@ -29,7 +29,9 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  for (const d of dirs) rmSync(d, { recursive: true, force: true });
+  // The hook's short-lived worker may still finish a cache write as teardown
+  // begins. Retry ENOTEMPTY instead of failing an otherwise completed run.
+  for (const d of dirs) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 function freshDir(): string {

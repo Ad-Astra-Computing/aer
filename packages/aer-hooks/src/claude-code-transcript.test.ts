@@ -8,7 +8,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { EventSink } from '@adastracomputing/aer-emit';
 import type { HookEvent } from './normalize.js';
-import { shouldScanTranscript, emitTranscriptLlmUsage } from './claude-code-transcript.js';
+import { shouldScanTranscript, emitTranscriptLlmUsage, scanTranscriptForLlmUsage } from './claude-code-transcript.js';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 
 function assistantLine(id: string, uuid: string, opts: Partial<{ inTok: number; outTok: number; text: string }> = {}): string {
@@ -86,6 +86,97 @@ describe('emitTranscriptLlmUsage', () => {
     const { sink, seen } = collectingSink();
     emitTranscriptLlmUsage(toolEndEvent(file), sink, {}, 'hs-1');
     expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
+  });
+
+  it('attributes observed sidechain model usage to the matching subagent lane', () => {
+    const line = JSON.parse(assistantLine('msg_sub', 'a1')) as Record<string, unknown>;
+    line['isSidechain'] = true;
+    line['agentId'] = 'agent-42';
+    line['agentType'] = 'code-reviewer';
+    fs.writeFileSync(file, JSON.stringify(line) + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsage(toolEndEvent(file), sink, {}, 'hs-1');
+    expect(seen[0]!.payload).toMatchObject({ harness_agent_id: 'agent-42', agent_type: 'code-reviewer', model: 'claude-opus-4-8' });
+    expect(JSON.stringify(seen)).not.toContain('SECRET-COMPLETION-TEXT');
+  });
+
+  it('does not assign missing IDs in a mixed-agent transcript to the stopped agent', () => {
+    const unknown = JSON.parse(assistantLine('msg_unknown', 'a1')) as Record<string, unknown>;
+    unknown['isSidechain'] = true;
+    const other = JSON.parse(assistantLine('msg_other', 'a2')) as Record<string, unknown>;
+    other['isSidechain'] = true;
+    other['agentId'] = 'agent-other';
+    fs.writeFileSync(file, JSON.stringify(unknown) + '\n' + JSON.stringify(other) + '\n');
+    const event: HookEvent = {
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'agent-42' },
+    };
+    const result = scanTranscriptForLlmUsage(event, {});
+    expect(result.events.map((usage) => usage.harnessAgentId)).toEqual([undefined, 'agent-other']);
+  });
+
+  it('keeps every usage event in a completed agent transcript within the read budget', () => {
+    fs.writeFileSync(file, Array.from({ length: 55 }, (_, i) => {
+      const line = JSON.parse(assistantLine(`msg_${i}`, `a${i}`)) as Record<string, unknown>;
+      line['isSidechain'] = true;
+      line['agentId'] = 'agent-42';
+      return JSON.stringify(line);
+    }).join('\n') + '\n');
+    const event: HookEvent = {
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'agent-42' },
+    };
+    expect(scanTranscriptForLlmUsage(event, {}).events).toHaveLength(55);
+  });
+
+  it('scans completed agent usage across multiple bounded read windows', () => {
+    const filler = 'SECRET-COMPLETION-TEXT'.repeat(800);
+    fs.writeFileSync(file, Array.from({ length: 300 }, (_, i) => {
+      const line = JSON.parse(assistantLine(`msg_${i}`, `a${i}`, { text: filler })) as Record<string, unknown>;
+      line['isSidechain'] = true;
+      line['agentId'] = 'agent-42';
+      return JSON.stringify(line);
+    }).join('\n') + '\n');
+    expect(fs.statSync(file).size).toBeGreaterThan(4 * 1024 * 1024);
+    const event: HookEvent = {
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'agent-42' },
+    };
+    const result = scanTranscriptForLlmUsage(event, {});
+    expect(result.events).toHaveLength(300);
+    expect(result.events[0]!.messageId).toBe('msg_0');
+    expect(result.events[299]!.messageId).toBe('msg_299');
+    expect(result.droppedEvents).toBe(0);
+    expect(JSON.stringify(result)).not.toContain('SECRET-COMPLETION-TEXT');
+  });
+
+  it('bounds completed-agent queued events and counts excess model calls', () => {
+    fs.writeFileSync(file, Array.from({ length: 905 }, (_, i) => {
+      const line = JSON.parse(assistantLine(`msg_${i}`, `a${i}`)) as Record<string, unknown>;
+      line['isSidechain'] = true;
+      return JSON.stringify(line);
+    }).join('\n') + '\n');
+    const event: HookEvent = {
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'agent-42' },
+    };
+    const result = scanTranscriptForLlmUsage(event, {});
+    expect(result.events).toHaveLength(900);
+    expect(result.events[0]!.messageId).toBe('msg_5');
+    expect(result.droppedEvents).toBe(5);
+  });
+
+  it('marks a transcript partial when one line exceeds a read window', () => {
+    const line = JSON.parse(assistantLine('giant', 'a1', { text: 'SECRET-COMPLETION-TEXT'.repeat(220_000) })) as Record<string, unknown>;
+    line['isSidechain'] = true;
+    fs.writeFileSync(file, JSON.stringify(line) + '\n');
+    const event: HookEvent = {
+      kind: 'subagent_end', transcriptPath: file, separateAgentTranscript: true,
+      meta: { harness: 'claude-code', harness_agent_id: 'agent-42' },
+    };
+    const result = scanTranscriptForLlmUsage(event, {});
+    expect(result.incomplete).toBe(true);
+    expect(result.events).toEqual([]);
   });
 
   it('gives every emitted event a deterministic id, stable across calls', () => {

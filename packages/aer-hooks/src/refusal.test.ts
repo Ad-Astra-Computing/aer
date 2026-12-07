@@ -5,7 +5,7 @@
 // agent is paused. Instead the hook backs off for recheck_after_seconds,
 // keeps the queued events, and surfaces one clear message.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -118,13 +118,16 @@ describe('a usage_limit_reached refusal on events', () => {
       // 0 would otherwise remove the backoff entirely, retrying on every call.
       body: { error: 'usage_limit_reached', unit: 'events', recheck_after_seconds: 0 },
     });
-    await fire({ ...lead, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'a' } }, { now: T0 + 1000 });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(T0 + 1000);
+    try {
+      await fire({ ...lead, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'a' } }, { now: T0 + 1000 });
+    } finally {
+      clock.mockRestore();
+    }
 
     const st = loadState('cc-usage-cap-clamp', env(), T0 + 2000)!;
-    // Clamped up to 1s, not 0 (which would otherwise remove the backoff
-    // entirely); allow a tiny margin for the harness's own clock reads.
-    expect(st.refusedUntil).toBeGreaterThanOrEqual(T0 + 1000 + 1000);
-    expect(st.refusedUntil).toBeLessThan(T0 + 1000 + 1000 + 50);
+    // Clamped up to 1s, not 0 (which would remove the backoff entirely).
+    expect(st.refusedUntil).toBe(T0 + 1000 + 1000);
   });
 
   it('resumes and sends queued events once the cooldown elapses', async () => {
@@ -156,7 +159,12 @@ describe('an agent_paused refusal on session open', () => {
     });
     const lines: string[] = [];
     const lead = { session_id: 'cc-paused', cwd: dir };
-    await fire({ ...lead, hook_event_name: 'SessionStart' }, { now: T0, logError: (m) => lines.push(m) });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    try {
+      await fire({ ...lead, hook_event_name: 'SessionStart' }, { now: T0, logError: (m) => lines.push(m) });
+    } finally {
+      clock.mockRestore();
+    }
 
     expect(api.sessions.size).toBe(0);
     expect(lines).toHaveLength(1);
@@ -169,8 +177,7 @@ describe('an agent_paused refusal on session open', () => {
     const st = loadState('cc-paused', env(), T0)!;
     expect(st.openFailures).toBeUndefined();
     expect(st.retryOpenAt).toBeUndefined();
-    expect(st.refusedUntil).toBeGreaterThanOrEqual(T0 + 120_000);
-    expect(st.refusedUntil).toBeLessThan(T0 + 120_000 + 50);
+    expect(st.refusedUntil).toBe(T0 + 120_000);
 
     const requestsAfterFirstRefusal = api.requests.length;
     await fire(

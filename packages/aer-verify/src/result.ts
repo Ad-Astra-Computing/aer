@@ -14,6 +14,12 @@ export const REASONS = {
   KEY_ID_BINDING_MISMATCH: 'key_id_binding_mismatch',
   KEY_NOT_PINNED: 'key_not_pinned',
   KEY_PIN_EXPIRED: 'key_pin_expired',
+  PQ_MALFORMED: 'pq_malformed',
+  PQ_REQUIRED: 'pq_required',
+  PQ_KEY_NOT_PINNED: 'pq_key_not_pinned',
+  PQ_KEY_ID_BINDING_MISMATCH: 'pq_key_id_binding_mismatch',
+  PQ_SIGNATURE_INVALID: 'pq_signature_invalid',
+  PQ_SIGNATURE_ERROR: 'pq_signature_error',
   // Anchor (transparency) reasons. Full Rekor verification lands in Phase 2; until
   // then anchor evidence is reported as unverified, never silently trusted.
   ANCHOR_ABSENT: 'anchor_absent',
@@ -35,6 +41,12 @@ export interface PinnedKey {
   /** ISO instant after which this key must not sign NEW bundles (retired keys
    *  still verify bundles generated before this). */
   not_after?: string;
+}
+
+/** ML-DSA-65 public key pinned out-of-band. The key id hashes SPKI DER bytes. */
+export interface PinnedPqKey {
+  signing_key_id: string;
+  public_key_spki_b64: string;
 }
 
 // Four-state anchor result:
@@ -74,6 +86,8 @@ export interface VerifiedAer {
     key_id_binding: boolean;
     /** Key found in the pinned set within its validity window. */
     key_pinned: boolean;
+    /** Present only for bundles carrying integrity.pq. */
+    pq?: { present: true; signature_valid: boolean; key_id_binding: boolean; key_pinned: boolean };
     anchor: AnchorCheck;
   };
   reasons: ReasonCode[];

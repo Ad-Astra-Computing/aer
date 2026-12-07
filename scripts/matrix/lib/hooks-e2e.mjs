@@ -111,7 +111,7 @@ export function shortTmp(c, prefix = 'mx-') {
   // /tmp is too small for a real harness's daemon state.
   const override = process.env.MX_SHORT_TMP;
   const base = override && override.length <= 24 && existsSync(override)
-    ? override : existsSync('/tmp') ? '/tmp' : dirname(c.root);
+    ? override : process.env.TMPDIR ?? (existsSync('/tmp') ? '/tmp' : dirname(c.root));
   const dir = mkdtempSync(join(base, prefix));
   c.cleanup(() => rmSync(dir, { recursive: true, force: true }));
   return dir;

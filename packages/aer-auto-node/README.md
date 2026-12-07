@@ -349,6 +349,20 @@ An environment-scoped policy governs only sessions whose configured or
 `withAerSession` environment id matches its scope. A session without an
 environment id does not apply an environment-scoped policy.
 
+To require a governing policy before supported Node SDK calls are sent, set
+`AER_REQUIRE_USAGE_POLICY=1` (or `"require_usage_policy": true` in
+`aer.config.json`). The environment variable takes precedence. This explicit
+local setting defaults to false. With it enabled, OpenAI, Anthropic, and Vercel
+provider calls are refused with `AerPolicyError` and rule
+`policy_unavailable` if the first fetch returns 404, fails, returns an invalid
+policy, or reaches the 3-second startup bound. It also refuses a policy in
+`off` mode or with an environment scope that does not match the session identity.
+A subsequent call remains refused until a governing policy is applied to that
+session (or a new session starts with one).
+This setting only gates instrumented SDK calls inside an AER session; other
+applications and requests are unaffected. It is a local cost-control guard,
+not a boundary against code that removes or bypasses the collector.
+
 Each session keeps the policy it started with. A session started more than 5
 minutes after the last fetch for its agent starts a refresh and uses the
 previous answer until the refresh arrives; sessions after it get the new one.
@@ -378,10 +392,10 @@ no policy, and that answer is kept like any other. Anything else that is not a
 policy (a network error, a timeout, another status, a body that cannot be read)
 is not an answer, and the collector tries again after 30 seconds:
 
-- **No answer yet.** When the first fetch for an agent fails, sessions run
-  ungoverned (fail-open) until a later fetch succeeds. This is a cost control
-  rather than a security boundary, and a policy that was never fetched has no
-  mode to honor.
+- **No answer yet.** By default, when the first fetch for an agent fails,
+  sessions run ungoverned (fail-open) until a later fetch succeeds. With
+  `require_usage_policy` enabled, supported SDK calls are refused until a
+  governing policy is available in a new session.
 - **An earlier answer.** When a refresh fails, the last policy fetched keeps
   governing new sessions. Once it is more than 5 minutes old and the latest
   refresh has failed, a new session applies `on_unavailable` as the policy
@@ -394,13 +408,15 @@ fetch for its agent is still in flight: in practice a call made in the first
 moments after the process starts, or the first calls of a session for an agent
 the process has not fetched yet. It waits until that fetch answers, and
 never later than 3 seconds after the fetch started; after that it goes ahead
-ungoverned. Until the answer arrives its mode is not known, so this applies
+ungoverned by default, or is refused when `require_usage_policy` is enabled.
+Until the answer arrives its mode is not known, so this applies
 whatever the policy turns out to be, or when there is none. Once any answer
 has arrived, no call waits, in any mode. On the Vercel AI SDK the call waits
 before it reaches the provider package. On OpenAI and Anthropic it waits inside
 the SDK's own request preparation, so the promise you get back is still the
 SDK's own; an SDK build without that hook is not held, and such a racing call
-is not governed.
+is not governed by default. With `require_usage_policy` enabled, the collector
+refuses that unpatchable startup call before dispatch.
 
 Requests the collector itself makes to the AER API are abandoned after
 10 seconds each, so an API that accepts connections and never answers never

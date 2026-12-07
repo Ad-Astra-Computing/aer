@@ -182,8 +182,8 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
       },
       onError,
     });
-    // Enforcer starts disabled (null) so a call made before the policy is
-    // known is ungated, except for the bounded wait the Vercel path takes.
+    // Enforcer starts disabled until a governing policy is known. The local
+    // requireUsagePolicy option makes supported SDK calls fail closed meanwhile.
     const state: PerSessionPolicy = { enforcer: new PolicyEnforcer(null) };
     sessionPolicy.set(session, state);
     // When an active policy governs this session, emit ONE policy.applied
@@ -191,11 +191,13 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
     const apply = (policy: import('./policy.js').UsagePolicy | null, unavailable = false): void => {
       delete state.awaiting;
       if (!policy) return;
-      // Match the API's resolveSessionPolicy: a scoped policy does not govern
-      // any session outside its environment, including an unknown environment.
-      if (policy.scope?.environment_id !== undefined
-        && policy.scope.environment_id !== (opts.envId ?? config.envId)) return;
-      const enforcer = new PolicyEnforcer(policy, { unavailable });
+      // Match the identity passed to createHttpTransport for this session.
+      // Never infer environment scope from an event supplied by the agent.
+      const envId = opts.envId ?? config.envId;
+      const enforcer = new PolicyEnforcer(policy, {
+        unavailable,
+        ...(envId !== undefined ? { envId } : {}),
+      });
       state.enforcer = enforcer;
       if (enforcer.active) {
         session.capture({
@@ -212,7 +214,7 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
         apply(now.policy, now.unavailable === true);
       } else {
         state.awaiting = key;
-        policyCache.onSettled(key, (p) => apply(p));
+        policyCache.onSettled(key, (outcome) => apply(outcome.status === 'policy' ? outcome.policy : null));
       }
     }
     return session;
@@ -231,6 +233,7 @@ export function createCollector(config: AerAutoConfig, deps: CreateCollectorDeps
     const wait = state.awaiting !== undefined ? policyCache.peek(state.awaiting) : undefined;
     return {
       enforcer: state.enforcer,
+      required: config.requireUsagePolicy,
       emit: (eventType, payload) => { s.capture({ event_type: eventType, payload }); },
       ...(wait && !wait.known && wait.pending && wait.waitUntil !== undefined
         ? { ready: wait.pending, waitUntil: wait.waitUntil }

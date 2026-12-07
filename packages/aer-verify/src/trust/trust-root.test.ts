@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import { builtinTrustRoot, loadTrustRoot } from './trust-root.js';
 import { verifyCheckpoint } from '../rekor/checkpoint.js';
 import { signingKeyIdFromPublicKeyHex } from '../keys.js';
@@ -11,6 +12,16 @@ describe('builtin trust root', () => {
     expect(root.rekorLogs[0]!.name).toBe(REKOR_V1_NAME);
     const res = await verifyCheckpoint(REKOR_V1_CHECKPOINT, root.rekorLogs);
     expect(res.valid).toBe(true);
+  });
+
+  it('pins the production ML-DSA-65 key with its SPKI-derived ID', () => {
+    const root = builtinTrustRoot();
+    expect(root.version).toBe(3);
+    expect(root.pqSigningKeys).toHaveLength(1);
+    const key = root.pqSigningKeys![0]!;
+    expect(key.signing_key_id).toBe('097f95363783ca82');
+    expect(createHash('sha256').update(Buffer.from(key.public_key_spki_b64, 'base64')).digest('hex').slice(0, 16))
+      .toBe(key.signing_key_id);
   });
 
   it('pins the platform AER signing keys, each self-authenticating', async () => {

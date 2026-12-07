@@ -439,16 +439,26 @@ function buildQueuedEvents(
   // matching scanner runs (see this change's commit message for why running
   // both unconditionally used to clobber the offset).
   const isCodex = event.meta?.['harness'] === 'codex';
-  const scan = numbered && !isCodex ? scanTranscriptForLlmUsage(event, transcriptStateOf(state)) : { events: [], state: {} };
+  // SubagentStop points to a separate completed transcript. Scan it once,
+  // leaving the incremental cursor for the parent transcript intact. Stable
+  // event IDs make a repeated stop idempotent at ingest.
+  const subagentTranscript = event.kind === 'subagent_end' && event.separateAgentTranscript === true;
+  const scan = numbered && !isCodex ? scanTranscriptForLlmUsage(event, subagentTranscript ? {} : transcriptStateOf(state)) : { events: [], state: {} };
   const codexScan = numbered && isCodex ? scanCodexTranscriptForLlmUsage(event, transcriptStateOf(state)) : { events: [], state: {} };
+  if ('droppedEvents' in scan && typeof scan.droppedEvents === 'number') state.droppedBudget += scan.droppedEvents;
+  if ('incomplete' in scan && scan.incomplete === true) {
+    console.warn('aer-hook: completed agent transcript exceeded the scan budget; model usage coverage is partial');
+  }
   state.toolsOpen = nextToolsOpen(state.toolsOpen, event.kind);
   emitHookEvent(event, sink, state, now);
   emitLlmUsageEvents(scan.events, sink, event.sessionRef);
   const codexModel = typeof event.meta?.['model'] === 'string' ? (event.meta['model'] as string) : undefined;
   emitCodexLlmUsageEvents(codexScan.events, sink, event.sessionRef, codexModel, codexScan.state.provider);
-  if (scan.state.transcriptPath !== undefined) state.transcriptPath = scan.state.transcriptPath;
-  if (scan.state.transcriptOffset !== undefined) state.transcriptOffset = scan.state.transcriptOffset;
-  if (scan.state.emittedLlmMessageIds !== undefined) state.emittedLlmMessageIds = scan.state.emittedLlmMessageIds;
+  if (!subagentTranscript) {
+    if (scan.state.transcriptPath !== undefined) state.transcriptPath = scan.state.transcriptPath;
+    if (scan.state.transcriptOffset !== undefined) state.transcriptOffset = scan.state.transcriptOffset;
+    if (scan.state.emittedLlmMessageIds !== undefined) state.emittedLlmMessageIds = scan.state.emittedLlmMessageIds;
+  }
   // A Codex session has one provider for its life, but a stale one must not
   // survive a transcript_path change: a new file with no readable
   // session_meta (yet) would otherwise inherit the previous file's cached

@@ -217,6 +217,34 @@ describe('usage policy at the provider layer', () => {
     expect(took).toBeLessThan(1_000);
   });
 
+  it('require mode refuses a missing first policy before Vercel reaches the provider', async () => {
+    const { capture } = recorder();
+    const model = new FakeModel();
+    let arrive!: () => void;
+    const ready = new Promise<void>((r) => { arrive = r; });
+    let pending = true;
+    const source = () => ({ enforcer: new PolicyEnforcer(null), required: true, emit: () => undefined,
+      ...(pending ? { ready, waitUntil: Date.now() + 3_000 } : {}) });
+    const call = wrap(model, 'doGenerate', capture, source)({});
+    pending = false;
+    arrive();
+    await expect(call).rejects.toMatchObject({ rule: 'policy_unavailable' });
+    expect(model.calls).toBe(0);
+    expect(() => wrap(model, 'doGenerate', capture, source)({})).toThrow(AerPolicyError);
+    expect(model.calls).toBe(0);
+  });
+
+  it('require mode refuses a timed-out first fetch before Vercel reaches the provider', async () => {
+    const { capture } = recorder();
+    const model = new FakeModel();
+    const source = () => ({ enforcer: new PolicyEnforcer(null), required: true, emit: () => undefined,
+      ready: new Promise<void>(() => undefined), waitUntil: Date.now() + 80 });
+    const started = Date.now();
+    await expect(wrap(model, 'doStream', capture, source)({})).rejects.toMatchObject({ rule: 'policy_unavailable' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(model.calls).toBe(0);
+  });
+
   it('does not wait at all when nothing is in flight', async () => {
     const { capture } = recorder();
     const model = new FakeModel();

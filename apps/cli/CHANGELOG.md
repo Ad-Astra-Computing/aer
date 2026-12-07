@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.6.1
+
+### Patch Changes
+
+- [`76632bb`](https://github.com/Ad-Astra-Computing/aer/commit/76632bbce7cea7c01713c24332298828d2317f81) - Pin the Worker-compatible seed-form ML-DSA-65 production signing key. The previous key was never activated for issuance.
+
+## 0.6.0
+
+### Minor Changes
+
+- [`3c1c3ac`](https://github.com/Ad-Astra-Computing/aer/commit/3c1c3ac3afb2e935cedb74e02119e2bdc038ae62) - Add `aer sentinel-local install`, a built-in local-poll Sentinel sensor
+  that watches outbound TCP connections on the machine and classifies which
+  local processes are talking to AI-provider APIs, without reading any
+  process's command line, path or working directory beyond the closed-set
+  evidence the server contract accepts.
+
+  Install requires an explicit interactive confirmation or
+  `--i-understand-local-monitoring`, after showing a disclosure of exactly
+  what the sensor reads and what it sends upstream (destination IP/port for
+  a matched connection; a closed-set label, count or hash otherwise). The
+  daemon runs under systemd on Linux or launchd on macOS, backs off on a
+  revoked credential or a tenant's reversible billing hold, and halts for
+  good on a permanently invalid key or a deleted tenant. `aer sentinel-local
+  uninstall` always removes the unit/plist, credential and local state it
+  created; `--erase` additionally asks the server to delete this device's
+  retained observations.
+- [`e1165c2`](https://github.com/Ad-Astra-Computing/aer/commit/e1165c2aca033192e3e73db4f1b4044c44c8b497) - Verify both Ed25519 and ML-DSA-65 signatures when a bundle carries a signed
+  `signature_profile` marker and its matching `integrity.pq` block. Require a
+  pinned ML-DSA public key, reject a removed PQ block, and support an external
+  `requirePq` policy. Existing Ed25519 bundles remain valid.
+  The CLI exposes that policy with `aer verify <id> --require-pq`.
+
 ## 0.5.0
 
 ### Minor Changes

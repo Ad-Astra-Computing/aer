@@ -302,6 +302,9 @@ then does all of the checking locally.
 npx @adastracomputing/aer verify <aer-id>
 ```
 
+Add `--require-pq` when your policy requires a pinned ML-DSA-65 signature;
+legacy records then fail verification.
+
 On Nix:
 
 ```sh

@@ -37,6 +37,9 @@ describe('matchModel', () => {
   it('a bare * matches anything', () => {
     expect(matchModel(['*'], 'anything-at-all')).toBe(true);
     expect(matchModel(['*'], '')).toBe(true);
+    expect(matchModel(['*'], 'line-one\nline-two')).toBe(true);
+    expect(enforcer(policy({ llm: { denied_models: ['*'] } })).beforeCall('line-one\nline-two').block)
+      .toMatchObject({ rule: 'model_denied' });
   });
 
   it('empty patterns never match', () => {
@@ -73,6 +76,27 @@ function policy(over: Partial<UsagePolicy> = {}): UsagePolicy {
 }
 
 describe('PolicyEnforcer.beforeCall: model rules', () => {
+  it('applies an environment-scoped policy only to its exact environment', () => {
+    const p = policy({ scope: { environment_id: 'env-a' }, llm: { denied_models: ['*'] } });
+    expect(new PolicyEnforcer(p, { envId: 'env-a' }).beforeCall('gpt-4o').block)
+      .toMatchObject({ rule: 'model_denied' });
+    expect(new PolicyEnforcer(p, { envId: 'env-b' }).active).toBe(false);
+    expect(new PolicyEnforcer(p, { envId: 'env-b' }).beforeCall('gpt-4o').block).toBeNull();
+  });
+
+  it('blocks when a scoped block policy has no trustworthy environment identity', () => {
+    const p = policy({ scope: { environment_id: 'env-a' }, llm: { denied_models: ['*'] } });
+    expect(new PolicyEnforcer(p).beforeCall('gpt-4o').block)
+      .toMatchObject({ rule: 'policy_unavailable', action: 'block' });
+  });
+
+  it('does not apply an unknown-scoped token budget in report mode', () => {
+    const p = policy({ mode: 'report', scope: { environment_id: 'env-a' }, llm: { max_tokens_per_session: 1 } });
+    const e = new PolicyEnforcer(p);
+    expect(e.beforeCall('gpt-4o').violations).toEqual([{ rule: 'policy_unavailable', action: 'report', model: 'gpt-4o' }]);
+    expect(e.afterCall(5, 5)).toEqual([]);
+  });
+
   it('block mode: denied model returns a blocking violation', () => {
     const e = enforcer(policy({ mode: 'block', llm: { denied_models: ['*-vision'] } }));
     const { violations, block } = e.beforeCall('gpt-4-vision');
@@ -240,7 +264,7 @@ describe('a policy that could not be refreshed', () => {
     const e = new PolicyEnforcer({ ...base, mode: 'block', on_unavailable: 'fail_closed' }, { unavailable: true });
     const r = e.beforeCall('gpt-4o');
     expect(r.block).toMatchObject({ rule: 'policy_unavailable', action: 'block', model: 'gpt-4o' });
-    expect(new AerPolicyError({ rule: 'policy_unavailable', model: 'gpt-4o', policyId: 'p', version: 3 }).message).toContain('could not be refreshed');
+    expect(new AerPolicyError({ rule: 'policy_unavailable', model: 'gpt-4o', policyId: 'p', version: 3 }).message).toContain('could not be applied');
   });
 
   it('fail_open keeps enforcing the last good policy', () => {

@@ -164,6 +164,16 @@ describe('wrapCreate policy enforcement: budgets', () => {
 });
 
 describe('wrapCreate policy enforcement: inert paths', () => {
+  it('require mode refuses an enforcer failure before dispatch', () => {
+    const { capture, events } = capt();
+    const original = vi.fn(async () => ({ usage: {} }));
+    const opt = { ...policyOpt(events, policy({ mode: 'report' })), required: true };
+    vi.spyOn(opt.enforcer, 'beforeCall').mockImplementation(() => { throw new Error('evaluation failed'); });
+    const wrapped = wrapCreate(original, cfg, capture, undefined, opt);
+    expect(() => wrapped({ model: 'm' })).toThrow(AerPolicyError);
+    expect(original).not.toHaveBeenCalled();
+  });
+
   it('no policy option => original called, no policy events', async () => {
     const { capture, events } = capt();
     const original = vi.fn(async () => ({ model: 'm', usage: { in: 1, out: 1 } }));
@@ -219,13 +229,14 @@ function stainless(send: (body: unknown) => unknown) {
 describe('a call made while the first policy fetch is still in flight', () => {
   const stainlessCfg: ProviderConfig = { ...cfg, stainlessClient: true };
 
-  function racing(events: CollectorEvent[]) {
+  function racing(events: CollectorEvent[], required = false) {
     let enforcer = new PolicyEnforcer(null);
     let pending = true;
     let arrive!: () => void;
     const ready = new Promise<void>((r) => { arrive = r; });
     const source = () => ({
       enforcer,
+      required,
       emit: (event_type: string, payload: Record<string, unknown>) => { events.push({ event_type, payload }); },
       ...(pending ? { ready, waitUntil: Date.now() + 3_000 } : {}),
     });
@@ -317,5 +328,51 @@ describe('a call made while the first policy fetch is still in flight', () => {
     await wrapped({ model: 'gpt-4-vision' });
     expect(original).toHaveBeenCalledTimes(1);
     r.land(null);
+  });
+
+  it.each(['openai', 'anthropic'])('%s require mode waits for a valid first policy and permits concurrent calls', async (provider) => {
+    const { capture, events } = capt();
+    const { client, resource } = stainless(() => ({ usage: {} }));
+    const r = racing(events, true);
+    resource.create = wrapCreate(resource.create, { ...stainlessCfg, provider }, capture, undefined, r.source) as typeof resource.create;
+    const calls = [resource.create({ model: 'm' }), resource.create({ model: 'm' })];
+    expect(client.sent).toHaveLength(0);
+    r.land(policy({ mode: 'report' }));
+    await expect(Promise.all(calls)).resolves.toHaveLength(2);
+    expect(client.sent).toHaveLength(2);
+  });
+
+  it.each(['openai', 'anthropic'])('%s require mode refuses first 404 and repeated calls', async (provider) => {
+    const { capture, events } = capt();
+    const { client, resource } = stainless(() => ({ usage: {} }));
+    const r = racing(events, true);
+    resource.create = wrapCreate(resource.create, { ...stainlessCfg, provider }, capture, undefined, r.source) as typeof resource.create;
+    const call = resource.create({ model: 'm' });
+    r.land(null);
+    await expect(call).rejects.toMatchObject({ rule: 'policy_unavailable' });
+    expect(() => resource.create({ model: 'm' })).toThrow(AerPolicyError);
+    expect(client.sent).toHaveLength(0);
+  });
+
+  it.each(['openai', 'anthropic'])('%s require mode refuses a timed-out first fetch', async (provider) => {
+    const { capture } = capt();
+    const { client, resource } = stainless(() => ({ usage: {} }));
+    const never = new Promise<void>(() => undefined);
+    const source = () => ({ enforcer: new PolicyEnforcer(null), required: true, emit: () => undefined, ready: never, waitUntil: Date.now() + 80 });
+    resource.create = wrapCreate(resource.create, { ...stainlessCfg, provider }, capture, undefined, source) as typeof resource.create;
+    const started = Date.now();
+    await expect(resource.create({ model: 'm' })).rejects.toMatchObject({ rule: 'policy_unavailable' });
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(client.sent).toHaveLength(0);
+  });
+
+  it.each(['openai', 'anthropic'])('%s require mode refuses an unpatchable client before dispatch', (provider) => {
+    const { capture } = capt();
+    const original = vi.fn(async () => ({ usage: {} }));
+    const source = () => ({ enforcer: new PolicyEnforcer(null), required: true, emit: () => undefined,
+      ready: new Promise<void>(() => undefined), waitUntil: Date.now() + 3_000 });
+    const wrapped = wrapCreate(original, { ...stainlessCfg, provider }, capture, undefined, source);
+    expect(() => wrapped({ model: 'm' })).toThrow(AerPolicyError);
+    expect(original).not.toHaveBeenCalled();
   });
 });
