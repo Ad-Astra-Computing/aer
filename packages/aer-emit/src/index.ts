@@ -5,7 +5,7 @@
 // an unconfigured environment yields a NullSink that does nothing.
 
 export { NullSink, createHttpSink } from './sink.js';
-export type { EventSink, HttpSinkOptions, Principal } from './sink.js';
+export type { DeliveryReport, EventSink, HttpSinkOptions, Principal } from './sink.js';
 export { resolvePrincipal } from './principal.js';
 export type { PrincipalKind } from './principal.js';
 export { sinkFromEnv, resolveSinkOptionsFromEnv } from './env.js';

@@ -64,8 +64,9 @@ async function emitted(args: string[], payloads: { args?: string[]; payload: unk
     }
   } finally {
     await new Promise((r) => api.close(() => r(null)));
-    // The worker may still be writing its last state when the hook exits.
-    rmSync(cache, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 });
+    // The detached worker may still be writing its last state after the hook
+    // exits. Give it time to finish even on a busy CI runner.
+    rmSync(cache, { recursive: true, force: true, maxRetries: 50, retryDelay: 100 });
   }
   return bodies.flatMap((b) => JSON.parse(b) as unknown[]);
 }

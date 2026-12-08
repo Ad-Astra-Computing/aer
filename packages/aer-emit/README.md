@@ -37,7 +37,16 @@ Moving from an earlier release? See [Upgrading](https://github.com/Ad-Astra-Comp
   fires once close() has a session to
   complete, whether opened lazily or attached, and `completeOnClose` is not
   `false`; it does not fire for a disabled sink or one whose session never
-  opened. `opts.collector` (`{ name, version?, schema_capability? }`) names
+  opened. `opts.onDeliveryReport(report)` fires once when `close()` finishes,
+  including for failed session opens and attached sinks. Its `emitted`,
+  `accepted`, `duplicates`, `dropped`, and `unconfirmed` counts let a caller detect lost
+  events without treating a successful `/complete` as proof of delivery.
+  `duplicates` means the API recognized an event ID it had already stored.
+  `unconfirmed` covers transport failures where the API may have stored events,
+  a refused compressed response, or a successful response without usable
+  acceptance counts. The callback receives counts only, never event payloads.
+  `sinkFromEnv` accepts it through its overrides argument. `opts.collector`
+  (`{ name, version?, schema_capability? }`) names
   which collector opened the session, for a reader that needs to tell a
   harness recording from a wrapped process.
 - `deriveClientRef(harness, rootHarnessSessionId, agentId)`: derives the
@@ -66,13 +75,16 @@ Moving from an earlier release? See [Upgrading](https://github.com/Ad-Astra-Comp
 Every network call is best-effort. A failed session open, event POST or complete is
 swallowed, logged to stderr at most once and never thrown. Emitting is never in the
 critical path of the producer's real work. An idle producer that never emits never
-touches the network. A batch the API does not accept is dropped, never handed back
-to your code. A network error or a 429, 502, 503 or 504 gets three retries, then the
-batch is dropped; any other non-2xx drops the batch at once; a 401, 403, 404 or 409
+touches the network. A batch the API explicitly rejects is dropped and counted in
+the optional delivery report. A network error or a 429, 502, 503 or 504 gets three retries;
+after retries, the sink discards the batch and reports its delivery as unconfirmed
+because the API may have stored it. Other non-2xx responses discard the batch at
+once; a 401, 403, 404 or 409
 disables the sink, so every later event is dropped too. Each of these prints one
 stderr line the first time it happens in a process and nothing on later occurrences,
-so a run that looked clean on stderr can still be missing events. `close()` still
-resolves and `onComplete` still reports `true` once `/complete` succeeds.
+so a run that looked clean on stderr can still be missing events if the caller
+does not inspect `onDeliveryReport`. `close()` still resolves and `onComplete`
+still reports `true` once `/complete` succeeds.
 
 ## Environment
 

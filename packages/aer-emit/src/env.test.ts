@@ -76,4 +76,16 @@ describe('sinkFromEnv', () => {
     expect(bodies[0]?.['agent_version']).toBe('v2');
     expect(bodies[0]?.['principal']).toEqual({ id: 'emp-77', kind: 'user', display: 'Grace H.' });
   });
+
+  it('forwards the delivery report callback through overrides', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const fakeFetch = vi.fn(async () => jsonResponse({ error: 'unavailable' }, 500)) as unknown as typeof fetch;
+    const sink = sinkFromEnv(
+      { AER_API_KEY: 'k', AER_TENANT_ID: 't', AER_AGENT_ID: 'a' },
+      { fetch: fakeFetch, logError: () => {}, onDeliveryReport: (report) => reports.push(report) },
+    );
+    sink.emit('tool.started', {});
+    await sink.close();
+    expect(reports).toEqual([{ emitted: 1, accepted: 0, duplicates: 0, dropped: 1, unconfirmed: 0 }]);
+  });
 });

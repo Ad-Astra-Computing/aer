@@ -49,6 +49,16 @@ export interface EventSink {
   close(): Promise<void>;
 }
 
+/** Counts for one sink lifetime. `unconfirmed` covers ambiguous transport
+ * outcomes and responses without usable acceptance counts. */
+export interface DeliveryReport {
+  emitted: number;
+  accepted: number;
+  duplicates: number;
+  dropped: number;
+  unconfirmed: number;
+}
+
 /** No-op sink. Used when emit is unconfigured. */
 export class NullSink implements EventSink {
   emit(): void {
@@ -129,6 +139,9 @@ export interface HttpSinkOptions {
    * discards its ingest token on close leaves the session open forever.
    */
   onComplete?: ((ok: boolean) => void) | undefined;
+  /** Called once after close() settles all flushes and completion. Counts are
+   * event-level, do not contain payloads, and never change onComplete's meaning. */
+  onDeliveryReport?: ((report: DeliveryReport) => void) | undefined;
   /**
    * Which collector opened this session. The API stores it, and a reader
    * needs it to tell a harness recording from a wrapped process without
@@ -154,6 +167,7 @@ interface OpenSession {
 /** The subset of the /events response body this sink inspects. */
 interface IngestResponseBody {
   accepted?: number;
+  duplicates?: number;
   rejected?: number;
   dropped_keys?: string[];
   warning?: string;
@@ -185,6 +199,21 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
   let disabled = false;
   const pending: Array<{ eventType: string; payload: Record<string, unknown>; eventId?: string }> = [];
   let droppedForCapacity = 0;
+  const delivery: DeliveryReport = { emitted: 0, accepted: 0, duplicates: 0, dropped: 0, unconfirmed: 0 };
+  let deliveryReported = false;
+  let closed = false;
+
+  function reportDelivery(): void {
+    if (deliveryReported) return;
+    deliveryReported = true;
+    // Unexpected flush failures still leave the affected events unconfirmed.
+    delivery.unconfirmed += Math.max(0, delivery.emitted - delivery.accepted - delivery.duplicates - delivery.dropped - delivery.unconfirmed);
+    try {
+      opts.onDeliveryReport?.({ ...delivery });
+    } catch {
+      /* reporting must never break the producer */
+    }
+  }
 
   // Every diagnostic kind (hard-disable, partial-accept, retry-exhausted,
   // buffer-overflow) logs at most once, so a chatty failure mode still leaves
@@ -357,7 +386,8 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
         });
       } catch (err) {
         if (err instanceof CompressedResponseError) {
-          noteOnce('event-ingest-dropped', `${label}: dropping a batch of ${chunk.length} events: ${err.message}`);
+          delivery.unconfirmed += chunk.length;
+          noteOnce('event-ingest-dropped', `${label}: cannot confirm a batch of ${chunk.length} events: ${err.message}`);
           return;
         }
         if (attempt < MAX_RETRIES) {
@@ -365,14 +395,16 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
           await sleep(RETRY_BASE_MS * 2 ** (attempt - 1));
           continue;
         }
+        delivery.unconfirmed += chunk.length;
         noteOnce(
           'event-ingest-dropped',
-          `${label}: dropping a batch of ${chunk.length} events after ${MAX_RETRIES} retries: ${err instanceof Error ? err.message : String(err)}`,
+          `${label}: cannot confirm a batch of ${chunk.length} events after ${MAX_RETRIES} retries: ${err instanceof Error ? err.message : String(err)}`,
         );
         return;
       }
 
       if (isTerminal(res.status)) {
+        delivery.dropped += chunk.length;
         noteFatal('event ingest', new Error(`HTTP ${res.status}`));
         return;
       }
@@ -384,18 +416,20 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
           await sleep(waitMs);
           continue;
         }
+        delivery.unconfirmed += chunk.length;
         noteOnce(
           'event-ingest-dropped',
-          `${label}: dropping a batch of ${chunk.length} events after ${MAX_RETRIES} retries: HTTP ${res.status}`,
+          `${label}: cannot confirm a batch of ${chunk.length} events after ${MAX_RETRIES} retries: HTTP ${res.status}`,
         );
         return;
       }
 
       if (!res.ok) {
-        // Any other non-2xx (e.g. a malformed request) is not retriable and
-        // does not indicate the session or credential is gone: drop this
-        // batch, log once, and keep the sink usable for the next one.
-        noteOnce('event-ingest-dropped', `${label}: dropping a batch of ${chunk.length} events: HTTP ${res.status}`);
+        // A 4xx refusal is a known drop; a 5xx may follow a committed write.
+        // Keep the sink usable for later batches in either case.
+        if (res.status >= 500) delivery.unconfirmed += chunk.length;
+        else delivery.dropped += chunk.length;
+        noteOnce('event-ingest-dropped', `${label}: ${res.status >= 500 ? 'cannot confirm' : 'dropping'} a batch of ${chunk.length} events: HTTP ${res.status}`);
         return;
       }
 
@@ -403,7 +437,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
       try {
         body = (await res.json()) as IngestResponseBody;
       } catch {
-        /* a 2xx with an unparsable body still counts as accepted */
+        /* a 2xx without usable counts is unconfirmed, not a known drop */
       }
       if (body) {
         const rejected = typeof body.rejected === 'number' ? body.rejected : 0;
@@ -416,12 +450,25 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
           );
         }
       }
+      const accepted = Number.isSafeInteger(body?.accepted) && body!.accepted! >= 0 ? body!.accepted! : 0;
+      const duplicates = Number.isSafeInteger(body?.duplicates) && body!.duplicates! >= 0 ? body!.duplicates! : 0;
+      const rejected = Number.isSafeInteger(body?.rejected) && body!.rejected! >= 0 ? body!.rejected! : 0;
+      if (accepted + duplicates + rejected > chunk.length) {
+        delivery.unconfirmed += chunk.length;
+        noteOnce('event-ingest-counts', `${label}: ingest returned inconsistent event counts`);
+        return;
+      }
+      delivery.accepted += accepted;
+      delivery.duplicates += duplicates;
+      delivery.dropped += rejected;
+      delivery.unconfirmed += chunk.length - accepted - duplicates - rejected;
       return;
     }
   }
 
   async function doFlush(): Promise<void> {
     if (disabled) {
+      delivery.dropped += pending.length;
       pending.length = 0;
       return;
     }
@@ -429,6 +476,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
     if (pending.length === 0) return;
     const s = session ?? (await openSession());
     if (!s) {
+      delivery.dropped += pending.length;
       pending.length = 0;
       return;
     }
@@ -449,7 +497,10 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
     }));
     // Chunk so no single request can ever exceed the server's per-batch cap.
     for (let i = 0; i < all.length; i += MAX_EVENTS_PER_POST) {
-      if (disabled) return;
+      if (disabled) {
+        delivery.dropped += all.length - i;
+        return;
+      }
       const chunk = all.slice(i, i + MAX_EVENTS_PER_POST);
       await postChunkWithRetry(s, chunk);
     }
@@ -472,13 +523,22 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
 
   return {
     emit(eventType, payload, eventId): void {
-      if (disabled) return;
+      if (closed) {
+        noteOnce('closed', `${label}: emit called after close; event was not recorded`);
+        return;
+      }
+      delivery.emitted++;
+      if (disabled) {
+        delivery.dropped++;
+        return;
+      }
       const validId = eventId !== undefined && UUID_LOWER.test(eventId) ? eventId : undefined;
       pending.push(validId !== undefined ? { eventType, payload, eventId: validId } : { eventType, payload });
       if (pending.length > maxPending) {
         const overflow = pending.length - maxPending;
         pending.splice(0, overflow);
         droppedForCapacity += overflow;
+        delivery.dropped += overflow;
         noteOnce(
           'buffer-overflow',
           `${label}: dropped ${overflow} oldest buffered event(s), buffer over its ${maxPending}-event cap (total dropped so far: ${droppedForCapacity})`,
@@ -491,37 +551,40 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
     },
     async close(): Promise<void> {
       removeExitHandler();
-      // Ensure a final flush is scheduled, then wait for it and every flush
-      // still in flight (including one a prior emit() fired off) before
-      // treating the buffer as drained.
-      scheduleFlush().catch(() => undefined);
-      while (inFlightFlushes.size > 0) {
-        await Promise.allSettled([...inFlightFlushes]);
-      }
-      if (opts.completeOnClose === false) return;
-      if (!openAttempted || disabled || !session) return;
-      // Telling the caller must never be the thing that breaks the close.
-      const reportComplete = (ok: boolean): void => {
-        try {
-          opts.onComplete?.(ok);
-        } catch {
-          /* best-effort, like onOpen */
-        }
-      };
+      closed = true;
       try {
-        const res = await timedFetch(`${opts.baseUrl}/v1/sessions/${session.sessionId}/complete`, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${session.ingestToken}`,
-          },
-          body: JSON.stringify({}),
-        });
-        if (!res.ok) noteOnce('complete-failed', `${label}: session complete failed: HTTP ${res.status}`);
-        reportComplete(res.ok);
-      } catch (err) {
-        noteOnce('complete-failed', `${label}: session complete failed: ${err instanceof Error ? err.message : String(err)}`);
-        reportComplete(false);
+        // Wait for the last flush and every threshold-triggered flush before
+        // reporting delivery or completing the session.
+        scheduleFlush().catch(() => undefined);
+        while (inFlightFlushes.size > 0) {
+          await Promise.allSettled([...inFlightFlushes]);
+        }
+        if (opts.completeOnClose === false) return;
+        if (!openAttempted || disabled || !session) return;
+        const reportComplete = (ok: boolean): void => {
+          try {
+            opts.onComplete?.(ok);
+          } catch {
+            /* best-effort, like onOpen */
+          }
+        };
+        try {
+          const res = await timedFetch(`${opts.baseUrl}/v1/sessions/${session.sessionId}/complete`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              authorization: `Bearer ${session.ingestToken}`,
+            },
+            body: JSON.stringify({}),
+          });
+          if (!res.ok) noteOnce('complete-failed', `${label}: session complete failed: HTTP ${res.status}`);
+          reportComplete(res.ok);
+        } catch (err) {
+          noteOnce('complete-failed', `${label}: session complete failed: ${err instanceof Error ? err.message : String(err)}`);
+          reportComplete(false);
+        }
+      } finally {
+        reportDelivery();
       }
     },
   };
