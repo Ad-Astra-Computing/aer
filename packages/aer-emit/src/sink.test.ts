@@ -725,6 +725,135 @@ describe('onComplete', () => {
   });
 });
 
+describe('onDeliveryReport', () => {
+  it('reports every pending event as dropped when session open fails', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const completed: boolean[] = [];
+    const fakeFetch = vi.fn(async () => jsonResponse({ error: 'unavailable' }, 500)) as unknown as typeof fetch;
+    const sink = createHttpSink({
+      baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 3,
+      onComplete: (ok) => completed.push(ok), onDeliveryReport: (report) => reports.push(report),
+    });
+    for (let i = 0; i < 3; i++) sink.emit('tool.started', { seq: i });
+    await expect(sink.close()).resolves.toBeUndefined();
+    expect(completed).toEqual([]);
+    expect(reports).toEqual([{ emitted: 3, accepted: 0, duplicates: 0, dropped: 3, unconfirmed: 0 }]);
+  });
+
+  it('reports an unconfirmed batch when event ingest returns 500 but completion succeeds', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const completed: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/v1/sessions')) return jsonResponse({ agent_session_id: 's', ingest_token: 't' }, 201);
+      if (url.endsWith('/events')) return jsonResponse({ error: 'unavailable' }, 500);
+      return jsonResponse({ ok: true });
+    }) as unknown as typeof fetch;
+    const sink = createHttpSink({
+      baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 2,
+      onComplete: (ok) => completed.push(ok), onDeliveryReport: (report) => reports.push(report),
+    });
+    sink.emit('tool.started', { seq: 1 });
+    sink.emit('tool.started', { seq: 2 });
+    await expect(sink.close()).resolves.toBeUndefined();
+    expect(completed).toEqual([true]);
+    expect(reports).toEqual([{ emitted: 2, accepted: 0, duplicates: 0, dropped: 0, unconfirmed: 2 }]);
+  });
+
+  it('reports rejected events even when session completion succeeds', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const completed: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/v1/sessions')) return jsonResponse({ agent_session_id: 's', ingest_token: 't' }, 201);
+      if (url.endsWith('/events')) return jsonResponse({ accepted: 1, rejected: 1, errors: [] }, 207);
+      return jsonResponse({ ok: true });
+    }) as unknown as typeof fetch;
+    const sink = createHttpSink({
+      baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 2,
+      onComplete: (ok) => completed.push(ok),
+      onDeliveryReport: (report) => reports.push(report),
+    });
+    sink.emit('tool.started', { seq: 1 });
+    sink.emit('tool.started', { seq: 2 });
+    await sink.close();
+    expect(completed).toEqual([true]);
+    expect(reports).toEqual([{ emitted: 2, accepted: 1, duplicates: 0, dropped: 1, unconfirmed: 0 }]);
+  });
+
+  it('counts idempotent duplicates as confirmed rather than unconfirmed', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/v1/sessions')) return jsonResponse({ agent_session_id: 's', ingest_token: 't' }, 201);
+      if (url.endsWith('/events')) return jsonResponse({ accepted: 1, duplicates: 1, rejected: 0 }, 202);
+      return jsonResponse({ ok: true });
+    }) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 2,
+      onDeliveryReport: (report) => reports.push(report) });
+    sink.emit('tool.started', { seq: 1 });
+    sink.emit('tool.started', { seq: 2 });
+    await sink.close();
+    expect(reports).toEqual([{ emitted: 2, accepted: 1, duplicates: 1, dropped: 0, unconfirmed: 0 }]);
+  });
+
+  it('does not read a compressed response and marks its delivery unconfirmed', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const compressed = new Response('{"accepted":1}', { status: 202, headers: { 'content-encoding': 'br' } });
+    const bodyRead = vi.spyOn(compressed, 'json');
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/v1/sessions')) return jsonResponse({ agent_session_id: 's', ingest_token: 't' }, 201);
+      if (url.endsWith('/events')) return compressed;
+      return jsonResponse({ ok: true });
+    }) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch,
+      logError: () => {}, onDeliveryReport: (report) => reports.push(report) });
+    sink.emit('tool.started', {});
+    await sink.close();
+    expect(bodyRead).not.toHaveBeenCalled();
+    expect(reports).toEqual([{ emitted: 1, accepted: 0, duplicates: 0, dropped: 0, unconfirmed: 1 }]);
+  });
+
+  it('treats a 2xx response without counts as unconfirmed and catches a reporting callback error', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/v1/sessions')
+        ? jsonResponse({ agent_session_id: 's', ingest_token: 't' }, 201)
+        : jsonResponse({ ok: true }),
+    ) as unknown as typeof fetch;
+    const sink = createHttpSink({
+      baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch,
+      onDeliveryReport: (report) => { reports.push(report); throw new Error('reporter failed'); },
+    });
+    sink.emit('tool.started', {});
+    await expect(sink.close()).resolves.toBeUndefined();
+    expect(reports).toEqual([{ emitted: 1, accepted: 0, duplicates: 0, dropped: 0, unconfirmed: 1 }]);
+  });
+
+  it('counts capacity drops and reports only once across repeated close calls', async () => {
+    const reports: Array<{ emitted: number; accepted: number; duplicates: number; dropped: number; unconfirmed: number }> = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/v1/sessions')) return jsonResponse({ agent_session_id: 's', ingest_token: 't' }, 201);
+      if (url.endsWith('/events')) {
+        const batch = JSON.parse(String(init?.body)) as unknown[];
+        return jsonResponse({ accepted: batch.length, rejected: 0 }, 202);
+      }
+      return jsonResponse({ ok: true });
+    }) as unknown as typeof fetch;
+    const sink = createHttpSink({
+      baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch,
+      batchSize: 10, maxPending: 2, logError: () => {},
+      onDeliveryReport: (report) => reports.push(report),
+    });
+    for (let i = 0; i < 4; i++) sink.emit('tool.started', { seq: i });
+    await sink.close();
+    await sink.close();
+    expect(reports).toEqual([{ emitted: 4, accepted: 2, duplicates: 0, dropped: 2, unconfirmed: 0 }]);
+  });
+});
+
 describe('collector identity on session open', () => {
   // The API stores collector_name/collector_version (sessions.ts) and the
   // console wants to say how a session was recorded. We never sent it, so the

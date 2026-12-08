@@ -4,7 +4,7 @@
 // tenant/agent identity). This lets a producer wire the sink unconditionally and
 // have it no-op when AER is not set up.
 
-import { createHttpSink, NullSink, type EventSink, type HttpSinkOptions } from './sink.js';
+import { createHttpSink, NullSink, type DeliveryReport, type EventSink, type HttpSinkOptions } from './sink.js';
 import { resolvePrincipal, type Principal } from './principal.js';
 
 export interface SinkEnvOverrides {
@@ -12,6 +12,7 @@ export interface SinkEnvOverrides {
   batchSize?: number | undefined;
   logError?: ((message: string) => void) | undefined;
   logLabel?: string | undefined;
+  onDeliveryReport?: ((report: DeliveryReport) => void) | undefined;
 }
 
 /**
@@ -54,6 +55,7 @@ export function resolveSinkOptionsFromEnv(
   if (overrides.batchSize !== undefined) options.batchSize = overrides.batchSize;
   if (overrides.logError !== undefined) options.logError = overrides.logError;
   if (overrides.logLabel !== undefined) options.logLabel = overrides.logLabel;
+  if (overrides.onDeliveryReport !== undefined) options.onDeliveryReport = overrides.onDeliveryReport;
 
   return options;
 }
