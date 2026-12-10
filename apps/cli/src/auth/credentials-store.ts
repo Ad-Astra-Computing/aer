@@ -138,15 +138,15 @@ export interface ReadOptions {
 export function readCredentialsFile(paths: CredentialsPaths, opts: ReadOptions = {}): CredentialsFile {
   const warn = opts.warn ?? ((m: string) => console.error(m));
   assertNotSymlink(paths.dir);
-  if (!existsSync(paths.file)) return {};
   assertNotSymlink(paths.file);
   warnIfLoosePermissions(paths.file, warn);
 
   let raw: string;
   try {
     raw = readFileSync(paths.file, 'utf8');
-  } catch {
-    return {};
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw err;
   }
   let parsed: unknown;
   try {

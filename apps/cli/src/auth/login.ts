@@ -40,7 +40,13 @@ export async function cmdLogin(opts: LoginOptions, deps: LoginDeps): Promise<num
   // AFTER the new credential is safely stored below: revoking it up front
   // would leave the person with no working key at all if the new device
   // flow is then denied, times out, or fails to save.
-  const existing = getCredential(baseUrl, deps.env);
+  let existing: ReturnType<typeof getCredential>;
+  try {
+    existing = getCredential(baseUrl, deps.env);
+  } catch {
+    deps.printErr('Could not read existing credentials; fix access to the credentials file before retrying login.');
+    return 1;
+  }
 
   const onPrompt = (start: DeviceStartResponse): void => {
     deps.print('To finish signing in, open this page:');
