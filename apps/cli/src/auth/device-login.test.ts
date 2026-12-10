@@ -40,6 +40,7 @@ describe('startDeviceLogin', () => {
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.test/v1/cli/device');
     expect(JSON.parse(init.body as string)).toEqual({ client: 'aer-cli/1.0.0', hostname: 'my-box' });
+    expect(init.headers).toMatchObject({ 'accept-encoding': 'identity' });
   });
 
   it('omits hostname when not given', async () => {
@@ -71,6 +72,9 @@ describe('pollForToken branches', () => {
     });
     expect(result.api_key).toBe('secret-key');
     expect(fetchImpl).toHaveBeenCalledTimes(3);
+    for (const [, init] of fetchImpl.mock.calls as [string, RequestInit][]) {
+      expect(init.headers).toMatchObject({ 'accept-encoding': 'identity' });
+    }
   });
 
   it('slow_down: does not throw, and the caller keeps polling', async () => {

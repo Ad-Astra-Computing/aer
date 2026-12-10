@@ -169,7 +169,7 @@ export async function startDeviceLogin(opts: DeviceLoginOptions): Promise<Device
   const f = opts.fetchImpl ?? fetch;
   const res = await f(`${trimUrl(opts.baseUrl)}/v1/cli/device`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', 'accept-encoding': 'identity' },
     body: JSON.stringify({
       client: opts.client,
       ...(opts.hostname ? { hostname: opts.hostname } : {}),
@@ -215,7 +215,7 @@ export async function pollForToken(
 
     const res = await f(`${base}/v1/cli/device/token`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'accept-encoding': 'identity' },
       body: JSON.stringify({ device_code: start.device_code }),
     });
     await assertUncompressed(res);
