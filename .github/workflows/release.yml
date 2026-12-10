@@ -1,13 +1,16 @@
 name: Release
 
 on:
-  push:
+  # Release only after the full CI workflow succeeds for this main commit.
+  # A deliberate rerun uses CI's workflow_dispatch, which reaches this gate.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
-  # Publishing should be possible as a deliberate act, not only as a side
-  # effect of pushing something unrelated to main.
-  workflow_dispatch:
 
-concurrency: release-${{ github.ref }}
+# Serialize every main release, regardless of the workflow_run ref shape.
+# Do not cancel one already publishing: npm dist-tags are not transactional.
+concurrency: release-main
 
 permissions:
   contents: write
@@ -16,9 +19,19 @@ permissions:
 
 jobs:
   release:
+    # workflow_run also fires for pull requests and scheduled runs. Neither
+    # should be allowed to publish, even if the branch is named main.
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          github.event.workflow_run.head_repository.full_name == github.repository &&
+          github.event.workflow_run.head_branch == 'main' &&
+          (github.event.workflow_run.event == 'push' ||
+           github.event.workflow_run.event == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
@@ -39,6 +52,19 @@ jobs:
       - run: pnpm -r typecheck
 
       - run: pnpm -r test
+
+      # A slower CI run for an older main commit may finish after a newer push.
+      # Check immediately before Changesets can version or publish anything.
+      - name: Refuse a stale main commit
+        env:
+          CI_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          current_main_sha="$(git rev-parse refs/remotes/origin/main)"
+          if [ "$current_main_sha" != "$CI_HEAD_SHA" ]; then
+            echo "::error::CI succeeded for $CI_HEAD_SHA, but main is now $current_main_sha; refusing to release a stale commit"
+            exit 1
+          fi
 
       - name: Version or publish
         uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2

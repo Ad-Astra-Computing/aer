@@ -71,6 +71,8 @@ if (confirm && named.length === 0 && !all) {
 
 const names = named.length > 0 ? named : publishable();
 let moved = 0;
+const pending = [];
+let downgradeFound = false;
 
 for (const name of names) {
   const t = tags(name);
@@ -89,26 +91,63 @@ for (const name of names) {
     console.log(`  ${name}: latest=${latest ?? 'none'} nothing to promote`);
     continue;
   } else if (compare(next, latest) < 0) {
-    console.log(`  ${name}: next ${next} is OLDER than latest ${latest}; promoting moves users BACK`);
+    console.error(`  ${name}: refusing next ${next}; it is OLDER than latest ${latest}`);
+    downgradeFound = true;
+    continue;
   }
 
   if (!confirm) {
     console.log(`    ${latest ?? 'none'} -> ${next}   (run with --yes to promote)`);
     continue;
   }
-  execFileSync(NPM, ['dist-tag', 'add', `${name}@${next}`, 'latest'], { stdio: 'inherit' });
-  console.log(`    promoted ${next} to latest`);
-  moved += 1;
+  pending.push({ name, next });
 }
 
-if (confirm) console.log(`\npromoted ${moved} package${moved === 1 ? '' : 's'}`);
+// Resolve every dist-tag before changing any of them. A --all promotion must
+// not partially succeed before discovering that one package would downgrade.
+if (confirm && downgradeFound) {
+  console.error('No dist-tags changed. Fix the older next tag before promoting.');
+  process.exitCode = 1;
+} else if (confirm) {
+  for (const { name, next } of pending) {
+    execFileSync(NPM, ['dist-tag', 'add', `${name}@${next}`, 'latest'], { stdio: 'inherit' });
+    console.log(`    promoted ${next} to latest`);
+    moved += 1;
+  }
+  console.log(`\npromoted ${moved} package${moved === 1 ? '' : 's'}`);
+} else if (downgradeFound) {
+  process.exitCode = 1;
+}
 
-/** Compare two semver cores. Enough to spot a backwards promotion. */
+/** Compare npm SemVer versions, including prereleases. Build metadata does
+ * not affect precedence; a prerelease is older than the matching release. */
 function compare(a, b) {
-  const parse = (v) => String(v).split('-')[0].split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const parse = (v) => {
+    const [core, prerelease] = String(v).split('+')[0].split('-', 2);
+    return {
+      core: core.split('.').map(Number),
+      prerelease: prerelease?.split('.'),
+    };
+  };
   const [x, y] = [parse(a), parse(b)];
   for (let i = 0; i < 3; i += 1) {
-    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+    if (x.core[i] !== y.core[i]) return x.core[i] - y.core[i];
+  }
+  if (!x.prerelease && !y.prerelease) return 0;
+  if (!x.prerelease) return 1;
+  if (!y.prerelease) return -1;
+  for (let i = 0; i < Math.max(x.prerelease.length, y.prerelease.length); i += 1) {
+    const left = x.prerelease[i];
+    const right = y.prerelease[i];
+    if (left === undefined) return -1;
+    if (right === undefined) return 1;
+    if (left === right) continue;
+    const leftNumeric = /^\d+$/.test(left);
+    const rightNumeric = /^\d+$/.test(right);
+    if (leftNumeric && rightNumeric) return BigInt(left) < BigInt(right) ? -1 : 1;
+    if (leftNumeric) return -1;
+    if (rightNumeric) return 1;
+    return left < right ? -1 : 1;
   }
   return 0;
 }
