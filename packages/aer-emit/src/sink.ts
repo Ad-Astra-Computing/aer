@@ -123,12 +123,14 @@ export interface HttpSinkOptions {
    * ingest token so later processes can attach to the same session.
    */
   onOpen?: ((info: { id: string; ingestToken: string; reused?: boolean }) => void) | undefined;
-  /**
-   * Whether POST /complete landed, for a caller holding recovery state. A
-   * failed completion is otherwise only a line on stderr, and a caller that
-   * discards its ingest token on close leaves the session open forever.
-   */
+  /** Whether POST /complete landed, for a caller holding recovery state. */
   onComplete?: ((ok: boolean) => void) | undefined;
+  /**
+   * Reports whether all emitted events were delivered without known loss.
+   * Called after the final flush on close, including when completeOnClose is
+   * false. Not called for an idle sink. A false result never rejects close.
+   */
+  onDelivery?: ((ok: boolean) => void) | undefined;
   /**
    * Which collector opened this session. The API stores it, and a reader
    * needs it to tell a harness recording from a wrapped process without
@@ -183,6 +185,8 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
   let openAttempted = attached;
   let openInFlight: Promise<OpenSession | null> | null = null;
   let disabled = false;
+  let deliveryIncomplete = false;
+  let emittedAny = false;
   const pending: Array<{ eventType: string; payload: Record<string, unknown>; eventId?: string }> = [];
   let droppedForCapacity = 0;
 
@@ -202,6 +206,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
 
   function noteFatal(context: string, err: unknown): void {
     disabled = true;
+    deliveryIncomplete = true;
     const msg = err instanceof Error ? err.message : String(err);
     noteOnce('disabled', `${label}: emit disabled after ${context}: ${msg}`);
   }
@@ -213,8 +218,11 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
   let flushChain: Promise<void> = Promise.resolve();
 
   function scheduleFlush(): Promise<void> {
-    const p = flushChain.then(() => doFlush());
-    flushChain = p.catch(() => undefined);
+    const p = flushChain.then(() => doFlush()).catch((err: unknown) => {
+      deliveryIncomplete = true;
+      noteOnce('flush-failed', `${label}: event flush failed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    flushChain = p;
     inFlightFlushes.add(p);
     const forget = (): void => {
       inFlightFlushes.delete(p);
@@ -357,6 +365,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
         });
       } catch (err) {
         if (err instanceof CompressedResponseError) {
+          deliveryIncomplete = true;
           noteOnce('event-ingest-dropped', `${label}: dropping a batch of ${chunk.length} events: ${err.message}`);
           return;
         }
@@ -365,6 +374,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
           await sleep(RETRY_BASE_MS * 2 ** (attempt - 1));
           continue;
         }
+        deliveryIncomplete = true;
         noteOnce(
           'event-ingest-dropped',
           `${label}: dropping a batch of ${chunk.length} events after ${MAX_RETRIES} retries: ${err instanceof Error ? err.message : String(err)}`,
@@ -384,6 +394,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
           await sleep(waitMs);
           continue;
         }
+        deliveryIncomplete = true;
         noteOnce(
           'event-ingest-dropped',
           `${label}: dropping a batch of ${chunk.length} events after ${MAX_RETRIES} retries: HTTP ${res.status}`,
@@ -395,10 +406,13 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
         // Any other non-2xx (e.g. a malformed request) is not retriable and
         // does not indicate the session or credential is gone: drop this
         // batch, log once, and keep the sink usable for the next one.
+        deliveryIncomplete = true;
         noteOnce('event-ingest-dropped', `${label}: dropping a batch of ${chunk.length} events: HTTP ${res.status}`);
         return;
       }
 
+      // 207 is partial acceptance even when the body is malformed or absent.
+      if (res.status === 207) deliveryIncomplete = true;
       let body: IngestResponseBody | null = null;
       try {
         body = (await res.json()) as IngestResponseBody;
@@ -407,7 +421,9 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
       }
       if (body) {
         const rejected = typeof body.rejected === 'number' ? body.rejected : 0;
-        if (res.status === 207 || rejected > 0 || body.dropped_keys?.length || body.warning) {
+        const shortAccepted = typeof body.accepted === 'number' && body.accepted < chunk.length;
+        if (res.status === 207 || rejected > 0 || shortAccepted || body.dropped_keys?.length || body.warning) {
+          if (rejected > 0 || shortAccepted) deliveryIncomplete = true;
           noteOnce(
             'event-ingest-partial',
             `${label}: ingest reported issues on a batch (accepted=${body.accepted ?? '?'}, rejected=${rejected}${
@@ -473,12 +489,14 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
   return {
     emit(eventType, payload, eventId): void {
       if (disabled) return;
+      emittedAny = true;
       const validId = eventId !== undefined && UUID_LOWER.test(eventId) ? eventId : undefined;
       pending.push(validId !== undefined ? { eventType, payload, eventId: validId } : { eventType, payload });
       if (pending.length > maxPending) {
         const overflow = pending.length - maxPending;
         pending.splice(0, overflow);
         droppedForCapacity += overflow;
+        deliveryIncomplete = true;
         noteOnce(
           'buffer-overflow',
           `${label}: dropped ${overflow} oldest buffered event(s), buffer over its ${maxPending}-event cap (total dropped so far: ${droppedForCapacity})`,
@@ -497,6 +515,13 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
       scheduleFlush().catch(() => undefined);
       while (inFlightFlushes.size > 0) {
         await Promise.allSettled([...inFlightFlushes]);
+      }
+      if (emittedAny) {
+        try {
+          opts.onDelivery?.(!deliveryIncomplete);
+        } catch {
+          /* a callback must never break close */
+        }
       }
       if (opts.completeOnClose === false) return;
       if (!openAttempted || disabled || !session) return;

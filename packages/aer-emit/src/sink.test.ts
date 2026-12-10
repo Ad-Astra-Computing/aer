@@ -689,6 +689,86 @@ describe('onComplete', () => {
     expect(seen).toEqual([true]);
   });
 
+  it('reports an incomplete record when session open fails, without rejecting close', async () => {
+    const seen: boolean[] = [];
+    const fakeFetch = vi.fn(async () => jsonResponse({ error: 'unavailable' }, 500)) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, onDelivery: (ok) => seen.push(ok) });
+    sink.emit('tool.started', { tool: 'x' });
+    await expect(sink.close()).resolves.toBeUndefined();
+    expect(seen).toEqual([false]);
+  });
+
+  it.each([500, 413])('reports an incomplete record after event ingest HTTP %i, even if /complete succeeds', async (status) => {
+    const seen: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/events') ? jsonResponse({ error: 'ingest_failed' }, status) : open(input),
+    ) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 1, onDelivery: (ok) => seen.push(ok) });
+    sink.emit('tool.started', { tool: 'x' });
+    await expect(sink.close()).resolves.toBeUndefined();
+    expect(fakeFetch.mock.calls.some((call) => String(call[0]).endsWith('/complete'))).toBe(true);
+    expect(seen).toEqual([false]);
+  });
+
+  it('reports an incomplete record after a partial event acceptance', async () => {
+    const seen: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/events') ? jsonResponse({ accepted: 0, rejected: 1 }, 207) : open(input),
+    ) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 1, onDelivery: (ok) => seen.push(ok) });
+    sink.emit('tool.started', { tool: 'x' });
+    await sink.close();
+    expect(seen).toEqual([false]);
+  });
+
+  it('treats HTTP 207 as incomplete even when the response body cannot be parsed', async () => {
+    const seen: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/events') ? new Response('not-json', { status: 207 }) : open(input),
+    ) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 1, onDelivery: (ok) => seen.push(ok) });
+    sink.emit('tool.started', { tool: 'x' });
+    await sink.close();
+    expect(seen).toEqual([false]);
+  });
+
+  it('reports an incomplete record after bounded-buffer overflow', async () => {
+    const seen: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) => open(input)) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 10, maxPending: 1, onDelivery: (ok) => seen.push(ok) });
+    sink.emit('tool.started', { i: 1 });
+    sink.emit('tool.started', { i: 2 });
+    await sink.close();
+    expect(seen).toEqual([false]);
+  });
+
+  it('reports short acceptance even when HTTP 202 says rejected zero', async () => {
+    const delivery: boolean[] = [];
+    const completion: boolean[] = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith('/events') ? jsonResponse({ accepted: 0, rejected: 0 }, 202) : open(input),
+    ) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch, batchSize: 1,
+      onDelivery: (ok) => delivery.push(ok), onComplete: (ok) => completion.push(ok) });
+    sink.emit('tool.started', { tool: 'x' });
+    await sink.close();
+    expect(delivery).toEqual([false]);
+    expect(completion).toEqual([true]);
+  });
+
+  it('reports delivery for an attached sink without completing the shared session', async () => {
+    const delivery: boolean[] = [];
+    const completion: boolean[] = [];
+    const fakeFetch = vi.fn(async () => jsonResponse({ accepted: 1, rejected: 0 }, 202)) as unknown as typeof fetch;
+    const sink = createHttpSink({ baseUrl: 'https://api.test', apiKey: 'k', fetch: fakeFetch,
+      session: { id: 's', ingestToken: 't' }, completeOnClose: false,
+      onDelivery: (ok) => delivery.push(ok), onComplete: (ok) => completion.push(ok) });
+    sink.emit('tool.started', { tool: 'x' });
+    await sink.close();
+    expect(delivery).toEqual([true]);
+    expect(completion).toEqual([]);
+  });
+
   it('reports failure when the complete call is refused', async () => {
     const seen: boolean[] = [];
     const fakeFetch = vi.fn(async (input: RequestInfo | URL) =>

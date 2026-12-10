@@ -277,7 +277,8 @@ From 0.1.2 to 0.4.0.
   the first time it happens in a process and nothing on later occurrences,
   so a run that looked clean on stderr can still be missing events.
   `close()` still resolves and `onComplete` still reports `true` once
-  `/complete` succeeds.
+  `/complete` succeeds. Later releases add `onDelivery(ok)` to report known
+  event loss separately after the final flush.
 
 ## aer-sdk-ts
 

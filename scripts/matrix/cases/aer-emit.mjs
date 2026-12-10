@@ -2,12 +2,8 @@
  * aer-emit, the shared best-effort emit core, driven from a fresh Node
  * process that resolves the installed package.
  *
- * The failure-mode rows are written as known issues: the sink swallows a
- * failed delivery by design ("never thrown"), and there is no programmatic
- * signal that events were lost. A record then completes as a success with
- * events missing. Each known row asserts the behaviour a caller needs (every
- * event delivered, or a failure reported through the API) and records what
- * was actually observed.
+ * Failure-mode rows require a programmatic signal of known loss even though
+ * the best-effort sink still never throws into the producer's work.
  */
 import { randomUUID } from 'node:crypto';
 import { deadPort } from '../lib/sink.mjs';
@@ -16,12 +12,12 @@ const PKG = '@adastracomputing/aer-emit';
 
 /**
  * Emit `n` events through createHttpSink and close. Prints one JSON line:
- * what close() did, every onOpen and onComplete call.
+ * what close() did, every onOpen, onDelivery and onComplete call.
  */
 function script({ baseUrl, n, clientRef, closeImmediately = true, extra = '', envId = randomUUID() }) {
   return `
 import { createHttpSink, deriveClientRef } from '${PKG}';
-const out = { onOpen: [], onComplete: [], closed: null, emitThrew: 0 };
+const out = { onOpen: [], onDelivery: [], onComplete: [], closed: null, emitThrew: 0 };
 const sink = createHttpSink({
   baseUrl: ${JSON.stringify(baseUrl)},
   apiKey: 'mx_key_${randomUUID()}',
@@ -33,6 +29,7 @@ const sink = createHttpSink({
   requestTimeoutMs: 3000,
   onOpen: (i) => out.onOpen.push(i),
   onComplete: (ok) => out.onComplete.push(ok),
+  onDelivery: (ok) => out.onDelivery.push(ok),
 });
 ${extra}
 for (let i = 0; i < ${n}; i++) {
@@ -59,7 +56,7 @@ function seqsReceived(sink) {
 
 /**
  * Run a failure mode and assert the caller-facing contract: either every
- * event arrived or the API reported the loss (onComplete(false) or a
+ * event arrived or the API reported the loss (onDelivery(false) or a
  * rejected close). Notes record exactly what happened.
  */
 async function failureMode(c, { configure, n = 200, baseUrl }) {
@@ -70,10 +67,10 @@ async function failureMode(c, { configure, n = 200, baseUrl }) {
   const out = r.json;
   const got = seqsReceived(sink);
   const stored = [...sink.sessions.values()].reduce((a, s) => a + s.events.length, 0);
-  c.note(`emitted ${n}; delivered and stored ${stored}; close() ${out.closed} after ${out.closeMs} ms; onOpen calls ${out.onOpen.length}; onComplete ${JSON.stringify(out.onComplete)}; /complete requests ${sink.find('POST', /\/complete$/).length}; stderr: ${r.stderr.trim().replace(/\n/g, ' | ') || '(empty)'}`);
-  const told = out.onComplete.includes(false) || String(out.closed).startsWith('rejected');
+  c.note(`emitted ${n}; delivered and stored ${stored}; close() ${out.closed} after ${out.closeMs} ms; onOpen calls ${out.onOpen.length}; onComplete ${JSON.stringify(out.onComplete)}; onDelivery ${JSON.stringify(out.onDelivery)}; /complete requests ${sink.find('POST', /\/complete$/).length}; stderr: ${r.stderr.trim().replace(/\n/g, ' | ') || '(empty)'}`);
+  const told = out.onDelivery.includes(false) || String(out.closed).startsWith('rejected');
   c.assert.ok(got.seqs.size === n && stored === n || told,
-    `${n - stored} of ${n} events lost and the caller was not told: close() ${out.closed}, onComplete ${JSON.stringify(out.onComplete)}; only a stderr line reports it`);
+    `${n - stored} of ${n} events lost and the caller was not told: close() ${out.closed}, onDelivery ${JSON.stringify(out.onDelivery)}; only a stderr line reports it`);
 }
 
 export default function register(registry) {
@@ -175,26 +172,24 @@ await second.close();
     c.assert.ok(r.json.closeMs < 15_000, `close() took ${r.json.closeMs} ms`);
   });
 
-  const LABEL = 'silent drop: failed deliveries are swallowed and the caller is never told events were lost';
-
-  t.known('failure mode: sink down (connection refused)', LABEL, async (c) => {
+  t.case('failure mode: sink down (connection refused)', async (c) => {
     const port = await deadPort();
     await failureMode(c, { baseUrl: `http://127.0.0.1:${port}` });
   }, { timeoutMs: 120_000 });
 
-  t.known('failure mode: events answer 500 on every attempt', LABEL, async (c) => {
+  t.case('failure mode: events answer 500 on every attempt', async (c) => {
     await failureMode(c, { configure: (s) => s.fault({ method: 'POST', path: /\/events$/, status: 500 }) });
   }, { timeoutMs: 120_000 });
 
-  t.known('failure mode: events answer 503 past the retry budget', LABEL, async (c) => {
+  t.case('failure mode: events answer 503 past the retry budget', async (c) => {
     await failureMode(c, { configure: (s) => s.fault({ method: 'POST', path: /\/events$/, status: 503 }) });
   }, { timeoutMs: 120_000 });
 
-  t.known('failure mode: events answer 413 batch_too_large', LABEL, async (c) => {
+  t.case('failure mode: events answer 413 batch_too_large', async (c) => {
     await failureMode(c, { configure: (s) => s.fault({ method: 'POST', path: /\/events$/, status: 413, body: { error: 'batch_too_large' } }) });
   }, { timeoutMs: 120_000 });
 
-  t.known('failure mode: session open answers 500', LABEL, async (c) => {
+  t.case('failure mode: session open answers 500', async (c) => {
     await failureMode(c, { configure: (s) => s.fault({ method: 'POST', path: /^\/v1\/sessions$/, status: 500 }) });
   }, { timeoutMs: 120_000 });
 }
