@@ -494,57 +494,48 @@ async function promptAgentChoice(agents: AgentSummary[]): Promise<number> {
   }
 }
 
-const ENV_NAME_MAX_LEN = 64;
+const ENV_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type EnvironmentChoice =
   | { kind: 'existing'; id: string }
-  | { kind: 'new'; name: string }
+  | { kind: 'new'; id: string }
   | { kind: 'blank' }
   | { kind: 'invalid'; message: string };
 
-// Pure so index parsing, the out-of-range case and the length/sanitization
-// cap are unit-testable without faking stdin. A bare integer is read as a
-// pick from the numbered list (even one typed by hand, matching what the
-// prompt itself prints); anything else becomes a literal new name.
+// A bare integer selects a listed environment; a UUID can be supplied
+// directly. Freeform names cannot be session environment IDs.
 export function resolveEnvironmentChoice(rawAnswer: string, environments: EnvironmentSummary[]): EnvironmentChoice {
-  // Stripped, not sanitizeForTerminal-truncated: a "[truncated]" marker
-  // appended to an over-length answer would become part of the stored name
-  // itself, not just a display artifact. Length is checked on its own below.
   const answer = stripControlChars(rawAnswer).trim();
   if (answer === '') return { kind: 'blank' };
   if (/^\d+$/.test(answer)) {
     const chosen = environments[Number.parseInt(answer, 10)];
-    if (!chosen) return { kind: 'invalid', message: `No environment at index ${answer}. Pick a listed number or type a new name.` };
+    if (!chosen) return { kind: 'invalid', message: `No environment at index ${answer}. Pick a listed number or leave blank to create a new ID.` };
     return { kind: 'existing', id: chosen.environment_id };
   }
-  if (answer.length > ENV_NAME_MAX_LEN) {
-    return { kind: 'invalid', message: `Name is too long (max ${ENV_NAME_MAX_LEN} characters). Try a shorter one.` };
-  }
-  return { kind: 'new', name: answer };
+  if (ENV_UUID_RE.test(answer)) return { kind: 'new', id: answer };
+  return { kind: 'invalid', message: 'Environment ID must be a UUID. Pick a listed number or leave blank to create a new ID.' };
 }
 
-// An environment is a name you reuse across runs ("laptop", "ci"), never
-// issued or registered server-side. Offering the ones already seen, with a
-// blank answer accepted as "pick nothing, I'll take the generated id", is
-// cheaper for a returning user than typing the same name twice and safer
-// than a silently-minted uuid nobody chose.
+// Session creation requires a UUID. A blank answer creates one locally;
+// the user can give that environment a display name in Settings after its
+// first recorded session.
 async function promptEnvironmentName(environments: EnvironmentSummary[]): Promise<string> {
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     if (environments.length > 0) {
-      console.log('Pick an environment, or type a new name:');
+      console.log('Pick an environment, enter its UUID, or press Enter for a new one:');
       environments.forEach((e, i) => console.log(
         `  [${i}] ${sanitizeForTerminal(e.environment_id, 80)} (${e.session_count} session${e.session_count === 1 ? '' : 's'})`,
       ));
     } else {
-      console.log('Name this environment (e.g. "laptop" or "ci"), or leave blank:');
+      console.log('Enter an environment UUID, or press Enter to create a new one:');
     }
     for (;;) {
       const answer = await rl.question('> ');
       const choice = resolveEnvironmentChoice(answer, environments);
       switch (choice.kind) {
         case 'existing': return choice.id;
-        case 'new': return choice.name;
+        case 'new': return choice.id;
         case 'blank': return '';
         case 'invalid': console.log(choice.message); continue;
       }

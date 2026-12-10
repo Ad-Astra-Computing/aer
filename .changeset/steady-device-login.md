@@ -2,4 +2,4 @@
 '@adastracomputing/aer': patch
 ---
 
-Request uncompressed device authorization, tenant API, and project-link responses so CLI sign-in and setup work behind compression-enabled proxies while retaining the response compression safety guard.
+Request uncompressed responses during device sign-in, tenant API operations and project linking while retaining the response compression safety guard. Require a UUID for linked environments so the CLI cannot write a configuration the session API will reject.

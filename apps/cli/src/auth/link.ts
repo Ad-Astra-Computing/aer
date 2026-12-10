@@ -40,10 +40,8 @@ export interface LinkDeps {
   /** Only invoked on a TTY with neither --agent nor --create-agent given. */
   promptChoice?: (agents: AgentSummary[]) => Promise<number>;
   /** Only invoked on a TTY when --env was not given and no env_id is already
-   * stored in aer.config.json. Nothing issues or registers an environment id;
-   * this just offers the ones already seen so a user names a real place
-   * ("laptop", "ci") instead of getting a silently-minted uuid. A blank
-   * return falls back to the generated id, same as not wiring this at all. */
+   * stored in aer.config.json. Returns an existing UUID or blank to generate
+   * a new UUID; session creation rejects freeform environment names. */
   promptEnvName?: (environments: EnvironmentSummary[]) => Promise<string>;
 }
 
@@ -159,6 +157,11 @@ export async function cmdLink(opts: LinkOptions, deps: LinkDeps): Promise<number
     }
   } else {
     envId = deps.randomUUID();
+  }
+
+  if (!UUID_RE.test(envId)) {
+    deps.printErr('Environment ID must be a UUID. Pick an existing environment or leave the prompt blank to generate one.');
+    return 64;
   }
 
   let agentId: string;

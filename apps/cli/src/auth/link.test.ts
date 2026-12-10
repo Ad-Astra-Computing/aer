@@ -7,6 +7,8 @@ import { setCredential } from './credentials-store.js';
 
 const BASE_URL = 'https://api.test';
 const CRED = { tenant_id: 'tenant-1', api_key: 'aer_secret_key', key_id: 'k1', role: 'write', expires_at: '2099-01-01T00:00:00Z' };
+const ENV_A = '11111111-1111-1111-1111-111111111111';
+const ENV_B = '22222222-2222-2222-2222-222222222222';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -71,6 +73,14 @@ describe('cmdLink', () => {
     });
   });
 
+  it('rejects a non-UUID --env before writing a config', async () => {
+    setCredential(BASE_URL, CRED, env);
+    const code = await cmdLink({ agentId: 'agent-1', envId: 'laptop' }, deps());
+    expect(code).toBe(64);
+    expect(err.join('\n')).toMatch(/environment.*UUID/i);
+    expect(files['/project/aer.config.json']).toBeUndefined();
+  });
+
   it('--create-agent posts to /v1/agents and uses the returned id', async () => {
     setCredential(BASE_URL, CRED, env);
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(201, { agent_id: '44444444-4444-4444-4444-444444444444' }));
@@ -128,23 +138,23 @@ describe('cmdLink', () => {
   it('on a TTY with promptEnvName wired, lists environments and uses the chosen name', async () => {
     setCredential(BASE_URL, CRED, env);
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, {
-      environments: [{ environment_id: 'laptop', session_count: 4 }, { environment_id: 'ci', session_count: 1 }],
+      environments: [{ environment_id: ENV_A, session_count: 4 }, { environment_id: ENV_B, session_count: 1 }],
     }));
-    const promptEnvName = vi.fn().mockResolvedValue('laptop');
+    const promptEnvName = vi.fn().mockResolvedValue(ENV_A);
     const code = await cmdLink({ agentId: 'agent-1' }, deps({ isTTY: true, fetchImpl, promptEnvName }));
     expect(code).toBe(0);
-    expect(promptEnvName).toHaveBeenCalledWith([{ environment_id: 'laptop', session_count: 4 }, { environment_id: 'ci', session_count: 1 }]);
+    expect(promptEnvName).toHaveBeenCalledWith([{ environment_id: ENV_A, session_count: 4 }, { environment_id: ENV_B, session_count: 1 }]);
     expect((fetchImpl.mock.calls[0] as [string, RequestInit])[1].headers).toMatchObject({ 'accept-encoding': 'identity' });
     const written = JSON.parse(files['/project/aer.config.json']!);
-    expect(written.env_id).toBe('laptop');
+    expect(written.env_id).toBe(ENV_A);
   });
 
   it('promptEnvName is never consulted once --env or an existing env_id already answers it', async () => {
     setCredential(BASE_URL, CRED, env);
     const promptEnvName = vi.fn().mockResolvedValue('should-not-be-used');
-    await cmdLink({ agentId: 'agent-1', envId: 'explicit-env' }, deps({ isTTY: true, promptEnvName }));
+    await cmdLink({ agentId: 'agent-1', envId: ENV_B }, deps({ isTTY: true, promptEnvName }));
     expect(promptEnvName).not.toHaveBeenCalled();
-    files['/project/aer.config.json'] = JSON.stringify({ env_id: 'already-set' });
+    files['/project/aer.config.json'] = JSON.stringify({ env_id: ENV_A });
     await cmdLink({ agentId: 'agent-1' }, deps({ isTTY: true, promptEnvName }));
     expect(promptEnvName).not.toHaveBeenCalled();
   });
@@ -162,12 +172,12 @@ describe('cmdLink', () => {
   it('a failed environments fetch still prompts, with an empty list rather than failing the link', async () => {
     setCredential(BASE_URL, CRED, env);
     const fetchImpl = vi.fn().mockResolvedValue(new Response('boom', { status: 500 }));
-    const promptEnvName = vi.fn().mockResolvedValue('new-box');
+    const promptEnvName = vi.fn().mockResolvedValue(ENV_B);
     const code = await cmdLink({ agentId: 'agent-1' }, deps({ isTTY: true, fetchImpl, promptEnvName }));
     expect(code).toBe(0);
     expect(promptEnvName).toHaveBeenCalledWith([]);
     const written = JSON.parse(files['/project/aer.config.json']!);
-    expect(written.env_id).toBe('new-box');
+    expect(written.env_id).toBe(ENV_B);
   });
 
   it('a non-TTY run never consults promptEnvName even if one is wired', async () => {
