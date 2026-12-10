@@ -81,6 +81,7 @@ describe('cmdLink', () => {
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${BASE_URL}/v1/agents`);
     expect(JSON.parse(init.body as string)).toEqual({ name: 'my-agent' });
+    expect(init.headers).toMatchObject({ 'accept-encoding': 'identity' });
   });
 
   it('never writes the api key into aer.config.json', async () => {
@@ -133,6 +134,7 @@ describe('cmdLink', () => {
     const code = await cmdLink({ agentId: 'agent-1' }, deps({ isTTY: true, fetchImpl, promptEnvName }));
     expect(code).toBe(0);
     expect(promptEnvName).toHaveBeenCalledWith([{ environment_id: 'laptop', session_count: 4 }, { environment_id: 'ci', session_count: 1 }]);
+    expect((fetchImpl.mock.calls[0] as [string, RequestInit])[1].headers).toMatchObject({ 'accept-encoding': 'identity' });
     const written = JSON.parse(files['/project/aer.config.json']!);
     expect(written.env_id).toBe('laptop');
   });
@@ -198,6 +200,7 @@ describe('cmdLink', () => {
     const code = await cmdLink({}, deps({ isTTY: true, fetchImpl, promptChoice }));
     expect(code).toBe(0);
     expect(promptChoice).toHaveBeenCalledWith([{ agent_id: 'agent-a', name: 'A' }, { agent_id: 'agent-b', name: 'B' }]);
+    expect((fetchImpl.mock.calls[0] as [string, RequestInit])[1].headers).toMatchObject({ 'accept-encoding': 'identity' });
     const written = JSON.parse(files['/project/aer.config.json']!);
     expect(written.agent_id).toBe('agent-b');
   });

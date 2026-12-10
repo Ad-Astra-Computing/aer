@@ -14,10 +14,12 @@ const KEY = 'tenant-test-key';
 
 let lastBody: unknown = null;
 let lastAuth: string | null = null;
+let lastAcceptEncoding: string | null = null;
 
 const server = setupServer(
   http.get(`${BASE}/v1/agents`, ({ request }) => {
     lastAuth = request.headers.get('authorization');
+    lastAcceptEncoding = request.headers.get('accept-encoding');
     return HttpResponse.json({ agents: [{ agent_id: 'a-1', name: 'demo' }] });
   }),
   http.post(`${BASE}/v1/agents`, async ({ request }) => {
@@ -85,6 +87,7 @@ describe('CLI tenant-ops', () => {
   it('listAgents passes bearer + parses response', async () => {
     const r = await listAgents({ baseUrl: BASE, apiKey: KEY }) as { agents: unknown[] };
     expect(lastAuth).toBe(`Bearer ${KEY}`);
+    expect(lastAcceptEncoding).toBe('identity');
     expect(r.agents).toHaveLength(1);
   });
 

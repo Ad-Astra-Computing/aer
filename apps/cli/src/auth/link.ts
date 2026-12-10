@@ -67,7 +67,7 @@ async function safeResponseText(res: Response): Promise<string> {
 async function createAgent(baseUrl: string, apiKey: string, name: string, fetchImpl: typeof fetch): Promise<string> {
   const res = await fetchImpl(`${trimUrl(baseUrl)}/v1/agents`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', 'accept-encoding': 'identity' },
     body: JSON.stringify({ name }),
   });
   await assertUncompressed(res);
@@ -81,7 +81,7 @@ async function createAgent(baseUrl: string, apiKey: string, name: string, fetchI
 
 async function listAgents(baseUrl: string, apiKey: string, fetchImpl: typeof fetch): Promise<AgentSummary[]> {
   const res = await fetchImpl(`${trimUrl(baseUrl)}/v1/agents`, {
-    headers: { authorization: `Bearer ${apiKey}` },
+    headers: { authorization: `Bearer ${apiKey}`, 'accept-encoding': 'identity' },
   });
   await assertUncompressed(res);
   if (!res.ok) throw new Error(`could not list agents (HTTP ${res.status}): ${await safeResponseText(res)}`);
@@ -91,7 +91,7 @@ async function listAgents(baseUrl: string, apiKey: string, fetchImpl: typeof fet
 
 async function listEnvironments(baseUrl: string, apiKey: string, fetchImpl: typeof fetch): Promise<EnvironmentSummary[]> {
   const res = await fetchImpl(`${trimUrl(baseUrl)}/v1/environments`, {
-    headers: { authorization: `Bearer ${apiKey}` },
+    headers: { authorization: `Bearer ${apiKey}`, 'accept-encoding': 'identity' },
   });
   await assertUncompressed(res);
   if (!res.ok) throw new Error(`could not list environments (HTTP ${res.status}): ${await safeResponseText(res)}`);
