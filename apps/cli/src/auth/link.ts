@@ -4,6 +4,8 @@
 // credentials file, not by holding a key itself.
 
 import { join } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { getCredential } from './credentials-store.js';
 import { resolveBaseUrl } from './resolve.js';
 import { sanitizeForTerminal } from '../cli-error.js';
@@ -24,6 +26,7 @@ export interface AgentSummary {
 export interface EnvironmentSummary {
   environment_id: string;
   session_count: number;
+  name?: string;
 }
 
 export interface LinkDeps {
@@ -52,6 +55,41 @@ function trimUrl(u: string): string {
 const RESPONSE_TEXT_CAP = 200;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
+function assertRegularConfigPath(path: string): void {
+  let stat;
+  try { stat = lstatSync(path); }
+  catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw err;
+  }
+  if (stat.isSymbolicLink()) throw new Error('refusing symlinked aer.config.json');
+  if (!stat.isFile()) throw new Error('aer.config.json is not a regular file');
+}
+
+export function readProjectConfigFile(path: string): string | null {
+  assertRegularConfigPath(path);
+  try { return readFileSync(path, 'utf8'); }
+  catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/** Rename a same-directory temporary file over the config, never following
+ * an existing symlink and never exposing a partially written config. */
+export function writeProjectConfigFile(path: string, content: string): void {
+  assertRegularConfigPath(path);
+  const tmp = `${path}.${randomBytes(8).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, content, { flag: 'wx', mode: 0o600 });
+    assertRegularConfigPath(path);
+    renameSync(tmp, path);
+  } catch (err) {
+    rmSync(tmp, { force: true });
+    throw err;
+  }
+}
+
 /** Truncated, control-character-free response text: an error body is
  * untrusted and unbounded server output, never printed raw. */
 async function safeResponseText(res: Response): Promise<string> {
@@ -69,7 +107,7 @@ async function createAgent(baseUrl: string, apiKey: string, name: string, fetchI
     body: JSON.stringify({ name }),
   });
   await assertUncompressed(res);
-  if (!res.ok) throw new Error(`could not create agent "${name}" (HTTP ${res.status}): ${await safeResponseText(res)}`);
+  if (!res.ok) throw new Error(`could not create agent "${sanitizeForTerminal(name, 80)}" (HTTP ${res.status}): ${await safeResponseText(res)}`);
   const body = (await res.json()) as { agent_id?: string };
   if (!body.agent_id || !UUID_RE.test(body.agent_id)) {
     throw new Error('agent create response did not include a valid agent_id');
@@ -96,24 +134,31 @@ async function listEnvironments(baseUrl: string, apiKey: string, fetchImpl: type
   const body = (await res.json()) as { environments?: unknown };
   const rows = Array.isArray(body.environments) ? body.environments : [];
   return rows
-    .filter((r): r is { environment_id: unknown; session_count: unknown } => !!r && typeof r === 'object')
+    .filter((r): r is Record<string, unknown> => !!r && typeof r === 'object' && !Array.isArray(r))
     .filter((r) => typeof r.environment_id === 'string')
-    .map((r) => ({ environment_id: r.environment_id as string, session_count: Number(r.session_count) || 0 }));
+    .map((r) => ({ environment_id: r.environment_id as string, session_count: Number(r.session_count) || 0,
+      ...(typeof r.name === 'string' ? { name: r.name } : {}) }));
 }
 
 function readExistingConfig(deps: LinkDeps): Record<string, unknown> {
   const raw = deps.readFile(join(deps.cwd, 'aer.config.json'));
-  if (!raw) return {};
+  if (raw === null) return {};
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+    throw new Error('invalid aer.config.json: expected a JSON object');
   } catch {
-    return {};
+    throw new Error('invalid aer.config.json: fix or remove the malformed JSON before linking');
   }
 }
 
 export async function cmdLink(opts: LinkOptions, deps: LinkDeps): Promise<number> {
-  const existing = readExistingConfig(deps);
+  let existing: Record<string, unknown>;
+  try { existing = readExistingConfig(deps); }
+  catch (err) {
+    deps.printErr(err instanceof Error ? err.message : 'could not read aer.config.json');
+    return 1;
+  }
   const existingBaseUrl = typeof existing['base_url'] === 'string' ? (existing['base_url'] as string) : undefined;
   const baseUrl = resolveBaseUrl({
     env: deps.env,
@@ -164,6 +209,11 @@ export async function cmdLink(opts: LinkOptions, deps: LinkDeps): Promise<number
     return 64;
   }
 
+  if (opts.agentId && !UUID_RE.test(opts.agentId)) {
+    deps.printErr('Agent ID must be a UUID. Pick a listed agent or create one.');
+    return 64;
+  }
+
   let agentId: string;
 
   try {
@@ -197,6 +247,11 @@ export async function cmdLink(opts: LinkOptions, deps: LinkDeps): Promise<number
     return 1;
   }
 
+  if (!UUID_RE.test(agentId)) {
+    deps.printErr('Agent list returned an invalid agent ID. No config was written.');
+    return 1;
+  }
+
   const merged: Record<string, unknown> = {
     ...existing,
     tenant_id: cred.tenant_id,
@@ -206,7 +261,11 @@ export async function cmdLink(opts: LinkOptions, deps: LinkDeps): Promise<number
   };
   delete merged['api_key'];
 
-  deps.writeFile(join(deps.cwd, 'aer.config.json'), JSON.stringify(merged, null, 2) + '\n');
-  deps.print(`Wrote aer.config.json: tenant ${cred.tenant_id}, agent ${agentId}, env ${envId}.`);
+  try { deps.writeFile(join(deps.cwd, 'aer.config.json'), JSON.stringify(merged, null, 2) + '\n'); }
+  catch (err) {
+    deps.printErr(`could not write aer.config.json: ${sanitizeForTerminal(err instanceof Error ? err.message : 'unknown error', 160)}`);
+    return 1;
+  }
+  deps.print(`Wrote aer.config.json: tenant ${sanitizeForTerminal(cred.tenant_id, 80)}, agent ${agentId}, env ${envId}.`);
   return 0;
 }

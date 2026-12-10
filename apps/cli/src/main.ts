@@ -9,7 +9,7 @@ import { assertUncompressed } from './http-guard.js';
 import { cmdLogin } from './auth/login.js';
 import { cmdLogout } from './auth/logout.js';
 import { cmdWhoami } from './auth/whoami.js';
-import { cmdLink, type AgentSummary, type EnvironmentSummary } from './auth/link.js';
+import { cmdLink, readProjectConfigFile, writeProjectConfigFile, type AgentSummary, type EnvironmentSummary } from './auth/link.js';
 import { resolveAuth, resolveBaseUrl } from './auth/resolve.js';
 import { runLiveChecks } from './doctor-live.js';
 import { runMcpServe } from './mcp/serve.js';
@@ -525,7 +525,7 @@ async function promptEnvironmentName(environments: EnvironmentSummary[]): Promis
     if (environments.length > 0) {
       console.log('Pick an environment, enter its UUID, or press Enter for a new one:');
       environments.forEach((e, i) => console.log(
-        `  [${i}] ${sanitizeForTerminal(e.environment_id, 80)} (${e.session_count} session${e.session_count === 1 ? '' : 's'})`,
+        `  [${i}] ${e.name ? `${sanitizeForTerminal(e.name, 64)} · ` : ''}${sanitizeForTerminal(e.environment_id, 80)} (${e.session_count} session${e.session_count === 1 ? '' : 's'})`,
       ));
     } else {
       console.log('Enter an environment UUID, or press Enter to create a new one:');
@@ -706,8 +706,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
         isTTY: !!process.stdin.isTTY && !!process.stdout.isTTY,
         print: (l) => console.log(l),
         printErr: (l) => console.error(l),
-        readFile: (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } },
-        writeFile: (p, c) => writeFileSync(p, c),
+        readFile: readProjectConfigFile,
+        writeFile: writeProjectConfigFile,
         randomUUID,
         promptChoice: promptAgentChoice,
         promptEnvName: promptEnvironmentName,
