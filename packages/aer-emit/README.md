@@ -34,10 +34,10 @@ Moving from an earlier release? See [Upgrading](https://github.com/Ad-Astra-Comp
   mode). `opts.clientRef` (paired with `deriveClientRef`) makes a repeated
   session open reuse the running session instead of minting a duplicate; a
   400 that names `client_ref` is retried once without it. `opts.onComplete(ok)`
-  fires once close() has a session to
-  complete, whether opened lazily or attached, and `completeOnClose` is not
-  `false`; it does not fire for a disabled sink or one whose session never
-  opened. `opts.collector` (`{ name, version?, schema_capability? }`) names
+  reports whether `/complete` succeeded. `opts.onDelivery(ok)` separately
+  reports known event delivery loss, including a failed session open, rejected
+  batch, or buffer overflow. It fires after the final flush even when
+  `completeOnClose` is `false`; an idle sink does not fire it. `opts.collector` (`{ name, version?, schema_capability? }`) names
   which collector opened the session, for a reader that needs to tell a
   harness recording from a wrapped process.
 - `deriveClientRef(harness, rootHarnessSessionId, agentId)`: derives the
@@ -70,9 +70,9 @@ touches the network. A batch the API does not accept is dropped, never handed ba
 to your code. A network error or a 429, 502, 503 or 504 gets three retries, then the
 batch is dropped; any other non-2xx drops the batch at once; a 401, 403, 404 or 409
 disables the sink, so every later event is dropped too. Each of these prints one
-stderr line the first time it happens in a process and nothing on later occurrences,
-so a run that looked clean on stderr can still be missing events. `close()` still
-resolves and `onComplete` still reports `true` once `/complete` succeeds.
+stderr line the first time it happens in a process and nothing on later occurrences.
+`close()` still resolves to protect the producer. Use `onDelivery(false)` to
+detect known event loss; `onComplete` continues to report only `/complete`.
 
 ## Environment
 
