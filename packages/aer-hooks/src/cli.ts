@@ -1413,7 +1413,7 @@ export async function runDrain(argv: string[], env: NodeJS.ProcessEnv = process.
 
 /** The sink options a hook or its worker records with, or null when unconfigured. */
 function resolveBase(env: NodeJS.ProcessEnv, deps: RunHookDeps, log: (m: string) => void) {
-  const overrides = deps.fetch ? { fetch: deps.fetch } : {};
+  const overrides = { ...(deps.fetch ? { fetch: deps.fetch } : {}), logError: log };
   const resolved = resolveSinkOptionsFromEnv(env, overrides);
   // Unconfigured: do nothing, touch no network.
   if (!resolved) return null;

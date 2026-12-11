@@ -15,6 +15,15 @@ describe('openSession', () => {
     expect(r).toMatchObject({ opened: { id: 's1', ingestToken: 't1' } });
   });
 
+  it('sends configured tags only on session open', async () => {
+    const impl = vi.fn(async () => new Response(JSON.stringify({ id: 's1', ingest_token: 't1' }), { status: 200 })) as unknown as typeof fetch;
+    const configured = api(impl);
+    configured.base.sessionTags = ['env:dev', 'ticket:123'];
+    await openSession(configured, undefined, 1000);
+    const body = JSON.parse(String(impl.mock.calls[0]?.[1]?.body));
+    expect(body.tags).toEqual(['env:dev', 'ticket:123']);
+  });
+
   // CVE-2026-111497: fetch() decodes a Brotli body lazily on first read, and a
   // hostile server picks Content-Encoding regardless of what was requested.
   // The session API is an external server this process does not control the

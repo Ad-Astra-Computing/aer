@@ -98,11 +98,20 @@ exits.
 ### Keep the key out of the agent's shell
 
 The hook needs `AER_API_KEY`, `AER_TENANT_ID`, `AER_AGENT_ID` and `AER_ENV_ID`, and
-optionally `AER_BASE_URL`, `AER_AGENT_VERSION` and `AER_PRINCIPAL_ID`. With a key,
+optionally `AER_BASE_URL`, `AER_AGENT_VERSION`, `AER_PRINCIPAL_ID` and
+`AER_SESSION_TAGS`. With a key,
 tenant or agent missing, the hook does nothing; with `AER_ENV_ID` missing it also
 does nothing and says so on stderr, since the API refuses to open a session without
 one. A harness does not tell its hooks its own version, so without
-`AER_AGENT_VERSION` the session's agent version is recorded as `unspecified`.
+`AER_AGENT_VERSION`, the hook reports a Codex CLI version when it can read the
+local rollout header; otherwise the session version is `unspecified`.
+
+Set `AER_SESSION_TAGS=env:dev,ticket:123` in the hook's owner-only env file to
+group new sessions. Use at most 10 comma-separated tags of up to 40 ASCII
+letters, digits, `.`, `_`, `:`, `/`, `+` or `-`, starting with a letter or digit.
+Invalid tags are omitted and reported without echoing their values; recording
+continues. Tags are tenant-authored labels for filtering, not signed evidence,
+and cannot be added to a session after it opens. Do not put secrets in tags.
 
 Do not export them in your shell profile. A harness passes its environment to every
 command its agent runs, so an exported key reaches all of them, and anything among

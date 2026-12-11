@@ -138,6 +138,7 @@ export async function openSession(api: ApiBase, clientRef: string | undefined, t
     if (b.agentId !== undefined) body['agent_id'] = b.agentId;
     if (b.environmentId !== undefined) body['environment_id'] = b.environmentId;
     if (b.agentVersion !== undefined) body['agent_version'] = b.agentVersion;
+    if (b.sessionTags !== undefined) body['tags'] = b.sessionTags;
     if (b.principal !== undefined) body['principal'] = b.principal;
     if (b.collector !== undefined) body['collector'] = b.collector;
     if (withRef && clientRef !== undefined) body['client_ref'] = clientRef;

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { sinkFromEnv } from './env.js';
+import { resolveSinkOptionsFromEnv, sinkFromEnv } from './env.js';
 import { NullSink } from './sink.js';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -75,5 +75,30 @@ describe('sinkFromEnv', () => {
     expect(bodies[0]?.['environment_id']).toBe('prod');
     expect(bodies[0]?.['agent_version']).toBe('v2');
     expect(bodies[0]?.['principal']).toEqual({ id: 'emp-77', kind: 'user', display: 'Grace H.' });
+  });
+
+  it('forwards bounded, distinct session tags at open and omits invalid config', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fakeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/sessions') && init?.body) bodies.push(JSON.parse(String(init.body)));
+      return jsonResponse({ id: 's', ingest_token: 'tok' });
+    }) as unknown as typeof fetch;
+    const env = { AER_API_KEY: 'k', AER_TENANT_ID: 't', AER_AGENT_ID: 'a', AER_SESSION_TAGS: 'env:dev, ticket:123,env:dev' };
+    const sink = sinkFromEnv(env, { fetch: fakeFetch, batchSize: 1 });
+    sink.emit('tool.started', {});
+    await sink.close();
+    expect(bodies[0]?.['tags']).toEqual(['env:dev', 'ticket:123']);
+
+    const warnings: string[] = [];
+    const invalid = resolveSinkOptionsFromEnv({ ...env, AER_SESSION_TAGS: 'env:dev,secret value' }, { logError: (s) => warnings.push(s) });
+    expect(invalid?.sessionTags).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).not.toContain('secret value');
+    const oversized = resolveSinkOptionsFromEnv({ ...env, AER_SESSION_TAGS: 'x'.repeat(1025) }, { logError: (s) => warnings.push(s) });
+    expect(oversized?.sessionTags).toBeUndefined();
+    expect(warnings).toHaveLength(2);
+    expect(() => resolveSinkOptionsFromEnv({ ...env, AER_SESSION_TAGS: 'secret value' }, {
+      logError: () => { throw new Error('broken diagnostic sink'); },
+    })).not.toThrow();
   });
 });

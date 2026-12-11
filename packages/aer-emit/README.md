@@ -77,11 +77,17 @@ resolves and `onComplete` still reports `true` once `/complete` succeeds.
 ## Environment
 
 `AER_API_KEY`, `AER_TENANT_ID`, `AER_AGENT_ID` are required for a live sink;
-`AER_ENV_ID`, `AER_BASE_URL`, `AER_AGENT_VERSION`, `AER_PRINCIPAL_ID`,
+`AER_ENV_ID`, `AER_BASE_URL`, `AER_AGENT_VERSION`, `AER_SESSION_TAGS`, `AER_PRINCIPAL_ID`,
 `AER_PRINCIPAL_KIND` and `AER_PRINCIPAL_DISPLAY` are optional. Miss any of the three
 required values and `sinkFromEnv` returns a `NullSink`. `AER_ENV_ID` is not checked
 there, but the API refuses to open a session without it, so a live sink built
 without it records nothing and says so once on stderr.
+
+`AER_SESSION_TAGS` accepts up to 10 distinct comma-separated labels, each at most
+40 ASCII characters (`A-Z`, `a-z`, `0-9`, `.`, `_`, `:`, `/`, `+`, `-`; first
+character alphanumeric). Invalid labels are omitted as a group without blocking
+recording. They are tenant-authored session filters, not signed evidence. Do not
+put secrets in tags.
 
 ## License
 
