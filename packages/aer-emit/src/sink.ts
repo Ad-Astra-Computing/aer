@@ -77,6 +77,8 @@ export interface HttpSinkOptions {
   agentId?: string | undefined;
   environmentId?: string | undefined;
   agentVersion?: string | undefined;
+  /** Optional, tenant-authored grouping labels on the session row (not signed evidence). */
+  sessionTags?: string[] | undefined;
   principal?: Principal | undefined;
   /** Injectable fetch for tests. Defaults to global fetch. */
   fetch?: typeof fetch | undefined;
@@ -268,6 +270,7 @@ export function createHttpSink(opts: HttpSinkOptions): EventSink {
           if (opts.agentId !== undefined) body['agent_id'] = opts.agentId;
           if (opts.environmentId !== undefined) body['environment_id'] = opts.environmentId;
           if (opts.agentVersion !== undefined) body['agent_version'] = opts.agentVersion;
+          if (opts.sessionTags !== undefined) body['tags'] = opts.sessionTags;
           if (opts.principal !== undefined) body['principal'] = opts.principal;
           if (opts.collector !== undefined) body['collector'] = opts.collector;
           if (includeClientRef && opts.clientRef !== undefined) body['client_ref'] = opts.clientRef;

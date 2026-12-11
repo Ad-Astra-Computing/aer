@@ -605,6 +605,18 @@ describe('aer-hook Codex transcript llm usage', () => {
     fs.rmSync(transcriptDir, { recursive: true, force: true });
   });
 
+  it('opens a Codex session with the CLI version observed in its rollout header', async () => {
+    const transcriptPath = path.join(transcriptDir, 'rollout-version.jsonl');
+    fs.writeFileSync(transcriptPath, sessionMetaLine('openai') + '\n');
+    await runHook(['--harness', 'codex'], { ...envWith(), AER_SESSION_TAGS: 'env:dev,ticket:123' }, {
+      fetch: fetchImpl,
+      readInput: async () => JSON.stringify({ hook_event_name: 'SessionStart', session_id: 'codex-version-1', transcript_path: transcriptPath }),
+    });
+    const open = (fetchImpl as ReturnType<typeof vi.fn>).mock.calls.find(([url]) => String(url).endsWith('/v1/sessions'));
+    expect(open).toBeDefined();
+    expect(JSON.parse(String(open?.[1]?.body))).toMatchObject({ agent_version: '0.155.0', tags: ['env:dev', 'ticket:123'] });
+  });
+
   it('PostToolUse with a transcript_path emits llm.completed with the hook-event model + rollout token counts', async () => {
     const transcriptPath = path.join(transcriptDir, 'rollout.jsonl');
     fs.writeFileSync(transcriptPath, tokenUsageRecordLine('resp_1') + '\n');

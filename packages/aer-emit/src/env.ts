@@ -18,7 +18,7 @@ export interface SinkEnvOverrides {
  * Build an EventSink from AER_* env vars, or NullSink when unconfigured. Reads
  * AER_API_KEY (or AER_TENANT_API_KEY as a fallback) / AER_TENANT_ID /
  * AER_AGENT_ID / AER_ENV_ID / AER_BASE_URL / AER_AGENT_VERSION and
- * AER_PRINCIPAL_ID / _KIND / _DISPLAY.
+ * AER_PRINCIPAL_ID / _KIND / _DISPLAY and AER_SESSION_TAGS.
  */
 /**
  * Resolve HttpSinkOptions from AER_* env vars, or null when unconfigured. Lets a
@@ -49,6 +49,24 @@ export function resolveSinkOptionsFromEnv(
   if (environmentId !== undefined) options.environmentId = environmentId;
   const agentVersion = env['AER_AGENT_VERSION'];
   if (agentVersion !== undefined) options.agentVersion = agentVersion;
+  const rawTags = env['AER_SESSION_TAGS'];
+  if (rawTags !== undefined && rawTags.trim() !== '') {
+    // Match the session API's 10 x 40 ASCII label contract. An invalid optional
+    // setting must not make the entire recording fail at session open. Never
+    // echo a rejected tag: a mistaken value may itself be sensitive.
+    const tags = rawTags.length <= 1024
+      ? [...new Set(rawTags.split(',').map((tag) => tag.trim()).filter(Boolean))]
+      : [];
+    if (rawTags.length <= 1024 && tags.length <= 10 && tags.every((tag) => tag.length <= 40 && /^[A-Za-z0-9][A-Za-z0-9._:/+-]*$/.test(tag))) {
+      if (tags.length > 0) options.sessionTags = tags;
+    } else {
+      try {
+        overrides.logError?.('aer: AER_SESSION_TAGS is invalid; recording continues without session tags');
+      } catch {
+        // A diagnostic must not prevent the rest of the session from opening.
+      }
+    }
+  }
   if (principal !== undefined) options.principal = principal;
   if (overrides.fetch !== undefined) options.fetch = overrides.fetch;
   if (overrides.batchSize !== undefined) options.batchSize = overrides.batchSize;

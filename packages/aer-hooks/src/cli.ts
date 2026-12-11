@@ -63,6 +63,7 @@ import {
   type CodexTranscriptUsageState,
 } from './codex-transcript.js';
 import { isInvokedDirectly } from './invoked-directly.js';
+import { codexCliVersion } from './codex-version.js';
 import { envWithFile, parseEnvFileFlag } from './env-file.js';
 import { registeredEvents, repoHead, HOOKS_VERSION } from './evidence.js';
 import { stripToIngestPayload } from './shared/ingest-allowlist.js';
@@ -1412,7 +1413,7 @@ export async function runDrain(argv: string[], env: NodeJS.ProcessEnv = process.
 
 /** The sink options a hook or its worker records with, or null when unconfigured. */
 function resolveBase(env: NodeJS.ProcessEnv, deps: RunHookDeps, log: (m: string) => void) {
-  const overrides = deps.fetch ? { fetch: deps.fetch } : {};
+  const overrides = { ...(deps.fetch ? { fetch: deps.fetch } : {}), logError: log };
   const resolved = resolveSinkOptionsFromEnv(env, overrides);
   // Unconfigured: do nothing, touch no network.
   if (!resolved) return null;
@@ -1469,6 +1470,11 @@ export async function runHook(
     }
     const now = (deps.now ?? Date.now)();
     const event = normalize(payload, harness, parseEventFlag(argv), parseLifecycleFlag(argv));
+    // Respect an explicit AER_AGENT_VERSION. Otherwise Codex's local rollout
+    // header can supply the real CLI version before the session is opened.
+    if (base.agentVersion === DEFAULT_AGENT_VERSION && harness === 'codex' && event.kind === 'session_start') {
+      base.agentVersion = codexCliVersion(event.transcriptPath) ?? DEFAULT_AGENT_VERSION;
+    }
     const hardTimeoutMs = deps.hardTimeoutMs ?? parseHardTimeoutMs(env, () => undefined) ?? DEFAULT_HARD_TIMEOUT_MS;
     const rootSession = parseRootSessionFlag(argv);
     await orchestrateAndEmit(event, base, env, now, { rootSession, deadline: now + hardTimeoutMs, deps, argv, invokedAt });
