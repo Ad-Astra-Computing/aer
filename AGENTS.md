@@ -17,9 +17,12 @@ installing a shell hook.
 
 Ensure `aer-hook` is installed on a persistent `PATH`, then inspect existing
 wiring with `aer-hooks status`. Obtain the tenant, agent and environment UUIDs.
-Have a workspace admin create a dedicated, agent-bound **write** key in AER
-Settings → API Keys, choosing the target agent and an expiry. Key creation
-requires recent authentication. `aer login` may mint a personal CLI credential,
+Have a workspace admin sign in at `https://aer.run`, open
+[Settings → API Keys](https://aer.run/settings#api-keys), enter a name for this
+harness, select **write**, open **Bind this key to an identity**, choose the
+target agent, choose an expiry and select **Mint key**. Key creation may require
+recent authentication. Copy the one-time key into the owner-only env file;
+it will not be shown again. `aer login` may mint a personal CLI credential,
 but it does not provision the hook key; hooks never read the CLI credential
 store, and you must not read or reuse it on the owner's behalf. If no separate
 hook key is available, report that recording is inactive and stop the setup
