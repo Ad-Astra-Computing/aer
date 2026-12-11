@@ -72,7 +72,7 @@ export async function runClaudeCodeImport(opts: ImportRunOptions): Promise<Impor
   // 2. Create the session (tenant auth).
   const createRes = await fetchImpl(`${baseUrl}/v1/sessions`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${opts.apiKey}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${opts.apiKey}`, 'accept-encoding': 'identity', 'content-type': 'application/json' },
     body: JSON.stringify({
       tenant_id: opts.tenantId,
       agent_id: opts.agentId,
@@ -104,7 +104,7 @@ export async function runClaudeCodeImport(opts: ImportRunOptions): Promise<Impor
     const chunk = events.slice(i, i + batchSize);
     const res = await fetchImpl(`${baseUrl}/v1/sessions/${sessionId}/events`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${token}`, 'accept-encoding': 'identity', 'content-type': 'application/json' },
       body: JSON.stringify(chunk),
     });
     await assertUncompressed(res);
@@ -120,7 +120,7 @@ export async function runClaudeCodeImport(opts: ImportRunOptions): Promise<Impor
   let aerId: string | undefined;
   const completeRes = await fetchImpl(`${baseUrl}/v1/sessions/${sessionId}/complete`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'accept-encoding': 'identity', 'content-type': 'application/json' },
     body: '{}',
   });
   if (completeRes.status === 200 || completeRes.status === 201) {

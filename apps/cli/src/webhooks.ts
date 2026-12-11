@@ -7,7 +7,7 @@ export interface WebhookCmdOptions {
 }
 
 function authHeaders(apiKey: string): Record<string, string> {
-  return { authorization: `Bearer ${apiKey}` };
+  return { authorization: `Bearer ${apiKey}`, 'accept-encoding': 'identity' };
 }
 
 export async function listWebhooks(opts: WebhookCmdOptions): Promise<unknown> {

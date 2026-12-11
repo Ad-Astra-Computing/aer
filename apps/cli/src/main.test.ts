@@ -432,12 +432,14 @@ describe('aer download', () => {
     let bodyRead = false;
     const res = new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-encoding': 'br' } });
     res.arrayBuffer = (async () => { bodyRead = true; return new ArrayBuffer(0); }) as typeof res.arrayBuffer;
-    vi.stubGlobal('fetch', vi.fn(async () => res));
+    const fetchMock = vi.fn(async () => res);
+    vi.stubGlobal('fetch', fetchMock);
     // assertUncompressed throws rather than printing and exiting itself, the
     // same as every other guarded command: bin.ts's top-level catch is what
     // turns it into the user-facing message and exit code.
     await expect(main(['download', 'aer-1', '-o', '-'])).rejects.toThrow(/CVE-2026-111497/);
     expect(bodyRead).toBe(false);
+    expect(new Headers((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].headers).get('accept-encoding')).toBe('identity');
     expect(exitSpy).not.toHaveBeenCalled();
   });
 });

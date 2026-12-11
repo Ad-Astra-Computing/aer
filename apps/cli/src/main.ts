@@ -816,7 +816,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     const encodedAerId = encodeURIComponent(aerId);
     // Validate the AER exists (probe metadata endpoint or canonical bundle).
     // canonical is public, so no auth needed.
-    const probe = await fetch(`${baseUrl}/v1/aers/${encodedAerId}/canonical`, { method: 'HEAD' });
+    const probe = await fetch(`${baseUrl}/v1/aers/${encodedAerId}/canonical`, { method: 'HEAD', headers: { 'accept-encoding': 'identity' } });
     if (probe.status === 404) {
       console.error(`AER not found: ${aerId}`);
       process.exit(2);
@@ -839,7 +839,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     const aerId = sub;
     if (!aerId || !baseUrl) usage();
     const outPath = readFlag(rest, '-o') ?? readFlag(rest, '--out') ?? `${aerId}.json`;
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/aers/${encodeURIComponent(aerId)}/bundle`);
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/aers/${encodeURIComponent(aerId)}/bundle`, { headers: { 'accept-encoding': 'identity' } });
     await assertUncompressed(res);
     if (!res.ok) {
       console.error(`Failed: ${res.status} ${sanitizeForTerminal(await res.text())}`);

@@ -52,6 +52,7 @@ export async function ingestJsonlStream(opts: IngestOptions): Promise<IngestSumm
       method: 'POST',
       headers: {
         authorization: `Bearer ${opts.token}`,
+        'accept-encoding': 'identity',
         'content-type': 'application/json',
       },
       body: JSON.stringify(chunk),

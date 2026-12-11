@@ -246,8 +246,7 @@ describe('runLiveChecks', () => {
   // CVE-2026-111497: fetch() decodes a Brotli body lazily on first read, and a
   // hostile or misconfigured base_url picks Content-Encoding regardless of
   // what was requested. The /readyz and tenant-auth checks never read a body
-  // (only .ok/.status) so they are not exposed; agent_id is the one check
-  // here that does, via res.json().
+  // (only .ok/.status); agent_id and usage cap both read JSON.
   it('turns a compressed agent_id response into a failing check, not a throw', async () => {
     const r = await runLiveChecks({
       baseUrl: 'https://api.test', apiKey: 'k', agentId: 'a-1',
@@ -258,5 +257,30 @@ describe('runLiveChecks', () => {
     });
     expect(byName(r.checks, 'agent_id')).toMatchObject({ ok: false });
     expect(byName(r.checks, 'agent_id').detail).toMatch(/CVE-2026-111497/);
+  });
+
+  it('refuses a compressed usage response before reading JSON', async () => {
+    const r = await runLiveChecks({
+      baseUrl: 'https://api.test', apiKey: 'k',
+      fetchFn: stubFetch({
+        '/readyz': { status: 200 },
+        '/v1/agents': { status: 200 },
+        '/v1/usage': { status: 200, contentEncoding: 'br' },
+      }),
+    });
+    expect(byName(r.checks, 'usage cap')).toMatchObject({ ok: false });
+    expect(byName(r.checks, 'usage cap').detail).toMatch(/CVE-2026-111497/);
+  });
+
+  it('asks for identity encoding on every live probe', async () => {
+    const seen: string[] = [];
+    const f = (async (url: string | URL, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers).get('accept-encoding') ?? '');
+      if (String(url).endsWith('/readyz')) return new Response(null, { status: 200 });
+      if (String(url).endsWith('/v1/usage')) return new Response('{"new_sessions_allowed":true}', { status: 200 });
+      return new Response('{"agents":[]}', { status: 200 });
+    }) as typeof fetch;
+    await runLiveChecks({ baseUrl: 'https://api.test', apiKey: 'k', agentId: 'a-1', fetchFn: f });
+    expect(seen).toEqual(['identity', 'identity', 'identity', 'identity']);
   });
 });

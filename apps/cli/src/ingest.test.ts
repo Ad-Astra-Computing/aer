@@ -117,9 +117,11 @@ describe('ingestJsonlStream', () => {
 
   it('sends the bearer token', async () => {
     let authHeader = '';
+    let acceptEncoding = '';
     server.use(
       http.post('http://localhost:4000/v1/sessions/:id/events', ({ request }) => {
         authHeader = request.headers.get('authorization') ?? '';
+        acceptEncoding = request.headers.get('accept-encoding') ?? '';
         return HttpResponse.json({ accepted: 1, rejected: 0, errors: [] }, { status: 202 });
       }),
     );
@@ -131,6 +133,7 @@ describe('ingestJsonlStream', () => {
       batchSize: 10,
     });
     expect(authHeader).toBe('Bearer my-bearer');
+    expect(acceptEncoding).toBe('identity');
   });
 
   it('encodes a path-traversal-shaped session id as one opaque URL segment', async () => {

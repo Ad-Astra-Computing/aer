@@ -80,6 +80,7 @@ describe('cmdLink', () => {
     expect(written.agent_id).toBe('44444444-4444-4444-4444-444444444444');
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${BASE_URL}/v1/agents`);
+    expect(new Headers(init.headers).get('accept-encoding')).toBe('identity');
     expect(JSON.parse(init.body as string)).toEqual({ name: 'my-agent' });
   });
 
