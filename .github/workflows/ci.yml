@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # A deliberate release rerun starts here, so publishing still waits for
+  # every CI job on the exact main commit to finish successfully.
+  workflow_dispatch:
   schedule:
     # The vendored-schema canary needs to run without a push to notice that a
     # harness changed its config format underneath us.
