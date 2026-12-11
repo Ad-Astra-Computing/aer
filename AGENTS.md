@@ -38,11 +38,13 @@ aer-hooks install codex --env-file "$HOME/.config/aer/hooks.env"
 aer-hooks status
 ```
 
-Check that the env file contains a nonempty hook key without printing it. Start
-a fresh harness session, approve the AER hooks if Codex asks for trust, make a
-benign tool call, end the session and confirm its record appears in AER. Do not
-call recording active until that canary appears. Installing hooks cannot
-reconstruct earlier activity; a wiring check alone does not prove capture.
+Check that the env file contains a nonempty hook key without printing it. In
+Codex, run `/hooks` and approve the AER entry; an untrusted hook is skipped.
+Start a fresh harness session after approval, make a benign tool call, end the
+session and confirm its record appears in AER. Do not call recording active
+until that canary appears. Installing hooks cannot reconstruct earlier activity;
+a wiring check alone does not prove capture. Recheck `/hooks` after reinstalling
+or upgrading the hook, because Codex trusts the exact registered command.
 
 ## Adding AER to a project
 
