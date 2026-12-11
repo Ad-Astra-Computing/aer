@@ -446,17 +446,31 @@ function buildQueuedEvents(
   // leaving the incremental cursor for the parent transcript intact. Stable
   // event IDs make a repeated stop idempotent at ingest.
   const subagentTranscript = event.kind === 'subagent_end' && event.separateAgentTranscript === true;
-  const scan = numbered && !isCodex ? scanTranscriptForLlmUsage(event, subagentTranscript ? {} : transcriptStateOf(state)) : { events: [], state: {} };
-  const codexScan = numbered && isCodex ? scanCodexTranscriptForLlmUsage(event, transcriptStateOf(state)) : { events: [], state: {} };
+  // Child tool hooks may point at their own rollout. Do not let an
+  // incremental scan of that file replace the parent cursor. A shared
+  // transcript is safe to scan; a separate one is read at SubagentStop.
+  const childToolTranscript = isSubagentEvent(event) && event.kind !== 'subagent_end'
+    && event.transcriptPath !== state.transcriptPath;
+  const scan = numbered && !isCodex && !childToolTranscript ? scanTranscriptForLlmUsage(event, subagentTranscript ? {} : transcriptStateOf(state)) : { events: [], state: {} };
+  const codexScan = numbered && isCodex && !childToolTranscript ? scanCodexTranscriptForLlmUsage(event, subagentTranscript ? {} : transcriptStateOf(state)) : { events: [], state: {} };
   if ('droppedEvents' in scan && typeof scan.droppedEvents === 'number') state.droppedBudget += scan.droppedEvents;
+  if ('droppedEvents' in codexScan && typeof codexScan.droppedEvents === 'number') state.droppedBudget += codexScan.droppedEvents;
   if ('incomplete' in scan && scan.incomplete === true) {
     console.warn('aer-hook: completed agent transcript exceeded the scan budget; model usage coverage is partial');
+  }
+  if ('incomplete' in codexScan && codexScan.incomplete === true && subagentTranscript) {
+    console.warn('aer-hook: completed Codex agent transcript exceeded the scan budget; model usage coverage is partial');
   }
   state.toolsOpen = nextToolsOpen(state.toolsOpen, event.kind);
   emitHookEvent(event, sink, state, now);
   emitLlmUsageEvents(scan.events, sink, event.sessionRef);
   const codexModel = typeof event.meta?.['model'] === 'string' ? (event.meta['model'] as string) : undefined;
-  emitCodexLlmUsageEvents(codexScan.events, sink, event.sessionRef, codexModel, codexScan.state.provider);
+  const childId = subagentTranscript && typeof event.meta?.['harness_agent_id'] === 'string'
+    ? event.meta['harness_agent_id'] as string : undefined;
+  if (!subagentTranscript || childId !== undefined) {
+    emitCodexLlmUsageEvents(codexScan.events, sink, event.sessionRef, codexModel, codexScan.state.provider,
+      childId === undefined ? undefined : { harnessAgentId: childId });
+  }
   if (!subagentTranscript) {
     if (scan.state.transcriptPath !== undefined) state.transcriptPath = scan.state.transcriptPath;
     if (scan.state.transcriptOffset !== undefined) state.transcriptOffset = scan.state.transcriptOffset;
@@ -466,18 +480,20 @@ function buildQueuedEvents(
   // survive a transcript_path change: a new file with no readable
   // session_meta (yet) would otherwise inherit the previous file's cached
   // value on the next scan, since sameFile would then read true against it.
-  if (codexScan.state.transcriptPath !== undefined && codexScan.state.transcriptPath !== state.transcriptPath) {
+  if (!subagentTranscript && codexScan.state.transcriptPath !== undefined && codexScan.state.transcriptPath !== state.transcriptPath) {
     delete state.provider;
     delete state.turnId;
     delete state.turnModel;
   }
-  if (codexScan.state.transcriptPath !== undefined) state.transcriptPath = codexScan.state.transcriptPath;
-  if (codexScan.state.transcriptOffset !== undefined) state.transcriptOffset = codexScan.state.transcriptOffset;
-  if (codexScan.state.emittedLlmMessageIds !== undefined) state.emittedLlmMessageIds = codexScan.state.emittedLlmMessageIds;
-  if (codexScan.state.provider !== undefined) state.provider = codexScan.state.provider;
-  if (codexScan.state.turnId !== undefined && codexScan.state.turnId !== state.turnId) delete state.turnModel;
-  if (codexScan.state.turnId !== undefined) state.turnId = codexScan.state.turnId;
-  if (codexScan.state.turnModel !== undefined) state.turnModel = codexScan.state.turnModel;
+  if (!subagentTranscript) {
+    if (codexScan.state.transcriptPath !== undefined) state.transcriptPath = codexScan.state.transcriptPath;
+    if (codexScan.state.transcriptOffset !== undefined) state.transcriptOffset = codexScan.state.transcriptOffset;
+    if (codexScan.state.emittedLlmMessageIds !== undefined) state.emittedLlmMessageIds = codexScan.state.emittedLlmMessageIds;
+    if (codexScan.state.provider !== undefined) state.provider = codexScan.state.provider;
+    if (codexScan.state.turnId !== undefined && codexScan.state.turnId !== state.turnId) delete state.turnModel;
+    if (codexScan.state.turnId !== undefined) state.turnId = codexScan.state.turnId;
+    if (codexScan.state.turnModel !== undefined) state.turnModel = codexScan.state.turnModel;
+  }
 
   const drops = readDropCounters(storeKey, env);
   const ts = new Date(now).toISOString();

@@ -531,6 +531,38 @@ export default function register(registry) {
 
   // ── the hook: Codex ───────────────────────────────────────────────────────
 
+  t.case('aer-hook codex: child rollout usage joins its parent without losing the parent cursor', async (c) => {
+    const home = c.home();
+    const sink = await c.sink();
+    const env = hookEnv(c, home, sink.url);
+    const sid = randomUUID();
+    const proj = c.tmp('proj-');
+    const parentPath = join(proj, 'parent.jsonl');
+    const childPath = join(proj, 'child.jsonl');
+    const usage = (id, turn) => JSON.stringify({ type: 'token_usage_record', payload: {
+      response_id: id, turn_id: turn, usage: { input_tokens: 4, output_tokens: 6 },
+    } });
+    const context = (turn, model) => JSON.stringify({ type: 'turn_context', payload: { turn_id: turn, model } });
+    const parentTurn = randomUUID();
+    const childTurn = randomUUID();
+    writeFileSync(parentPath, `${context(parentTurn, 'gpt-parent')}\n${usage(randomUUID(), parentTurn)}\n`);
+    writeFileSync(childPath, `${context(childTurn, 'gpt-child')}\n${usage(randomUUID(), childTurn)}\n`);
+    const base = { session_id: sid, cwd: proj, transcript_path: parentPath, model: 'gpt-parent' };
+    await fire(c, env, { ...base, hook_event_name: 'SessionStart', source: 'startup' }, CODEX_V2);
+    await fire(c, env, { ...base, hook_event_name: 'PostToolUse', tool_name: 'shell', tool_input: {}, tool_response: {} }, CODEX_V2);
+    await fire(c, env, { ...base, hook_event_name: 'SubagentStart', agent_id: 'child-7', agent_type: 'reviewer' }, CODEX_V2);
+    await fire(c, env, { ...base, transcript_path: childPath, hook_event_name: 'PostToolUse', agent_id: 'child-7', agent_type: 'reviewer', tool_name: 'shell', tool_input: {}, tool_response: {} }, CODEX_V2);
+    await fire(c, env, { ...base, hook_event_name: 'SubagentStop', agent_id: 'child-7', agent_type: 'reviewer', agent_transcript_path: childPath }, CODEX_V2);
+    writeFileSync(parentPath, readFileSync(parentPath, 'utf8') + `${usage(randomUUID(), parentTurn)}\n`);
+    await fire(c, env, { ...base, hook_event_name: 'PostToolUse', tool_name: 'shell', tool_input: {}, tool_response: {} }, CODEX_V2);
+    const calls = byType(sink, 'llm.completed');
+    c.assert.equal(calls.length, 3, 'parent, child and resumed parent model calls');
+    c.assert.equal(calls.map((e) => `${e.payload.model}:${e.payload.harness_agent_id ?? 'parent'}`).join(','),
+      'gpt-parent:parent,gpt-child:child-7,gpt-parent:parent', 'model attribution');
+    c.assert.ok(byType(sink, 'tool.completed').some((e) => e.payload.harness_agent_id === 'child-7'), 'child tool not attributed');
+    c.assert.equal(opens(sink).length, 1, 'child opened a separate session');
+  });
+
   t.case('aer-hook codex: a full v2 run is one record, bodies-off', async (c) => {
     const home = c.home();
     const sink = await c.sink();

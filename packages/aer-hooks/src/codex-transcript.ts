@@ -1,13 +1,14 @@
 // Turn a Codex hook event's transcript_path into llm.completed events, at the
 // lifecycle points a turn's usage is actually settled: PostToolUse, turn end,
-// SessionEnd. Mirrors claude-code-transcript.ts's wiring; cli.ts picks
+// SessionEnd, and a completed child's SubagentStop. Mirrors
+// claude-code-transcript.ts's wiring; cli.ts picks
 // whichever of the two matches the event's harness, never both.
 //
-// Unlike Claude Code's transcript, a Codex rollout line carries no model of
-// its own (see shared/codex-usage.ts): the model comes from the triggering
-// hook event's own `meta.model`, which Codex sends on every event. No model
-// on that event means no llm.completed is emitted for this call, since
-// `model` is a required field on the wire shape, never sent as a guess.
+// Unlike Claude Code's transcript, a Codex token_usage_record line carries no
+// model of its own (see shared/codex-usage.ts). A matching turn_context gives
+// the model where available; the main thread can fall back to the triggering
+// hook's meta.model. Child calls never use that fallback, since a SubagentStop
+// hook's model can describe the parent. No known model means no llm.completed.
 //
 // The provider, by contrast, IS in the rollout: session_meta's
 // payload.model_provider, written once as the file's first line. Read once
@@ -66,7 +67,7 @@ function readSessionMetaProvider(transcriptPath: string): string | undefined {
 export const FIRST_SCAN_TAIL_BYTES = 1024 * 1024;
 export const FIRST_SCAN_MAX_EVENTS = 50;
 
-const SCAN_KINDS: ReadonlySet<HookEvent['kind']> = new Set(['tool_end', 'turn_end', 'session_end']);
+const SCAN_KINDS: ReadonlySet<HookEvent['kind']> = new Set(['tool_end', 'turn_end', 'session_end', 'subagent_end']);
 
 /** Whether this event is a point at which a Codex turn's usage is settled. */
 export function shouldScanCodexTranscript(event: HookEvent): boolean {
@@ -99,8 +100,9 @@ function deterministicEventId(sessionRef: string, responseId: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-function toPayload(usage: CodexUsageEvent, sessionRef: string | undefined, model: string, provider: string | undefined): Record<string, unknown> {
+function toPayload(usage: CodexUsageEvent, sessionRef: string | undefined, model: string, provider: string | undefined, harnessAgentId?: string): Record<string, unknown> {
   const payload: Record<string, unknown> = { model, ok: true, source: 'harness_transcript' };
+  if (harnessAgentId !== undefined) payload['harness_agent_id'] = harnessAgentId;
   const resolvedProvider = provider ?? providerOf(model);
   if (resolvedProvider !== undefined) payload['provider'] = resolvedProvider;
   if (usage.inputTokens !== undefined) payload['input_tokens'] = usage.inputTokens;
@@ -113,6 +115,9 @@ function toPayload(usage: CodexUsageEvent, sessionRef: string | undefined, model
 export interface CodexTranscriptScan {
   events: CodexUsageEvent[];
   state: CodexTranscriptUsageState;
+  /** Calls omitted by the first-scan event cap; unread earlier bytes are not counted. */
+  droppedEvents?: number;
+  incomplete?: boolean;
 }
 
 // Read the event's transcript for newly-settled responses (fs only, no
@@ -142,6 +147,7 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
       ...(sameFile && prior.turnModel !== undefined ? { turnModel: prior.turnModel } : {}),
     });
     const events = sameFile ? result.events : result.events.slice(-FIRST_SCAN_MAX_EVENTS);
+    const droppedEvents = result.events.length - events.length;
     const nextIds = [...emittedResponseIds, ...events.map((e) => e.responseId)].slice(-MAX_TRACKED_RESPONSE_IDS);
     // Cached once found; a session has one provider for its whole life, so a
     // session_meta already read is never re-read.
@@ -149,6 +155,8 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
 
     return {
       events,
+      ...(droppedEvents > 0 ? { droppedEvents } : {}),
+      ...(offset > 0 || droppedEvents > 0 ? { incomplete: true } : {}),
       state: {
         transcriptPath, transcriptOffset: result.nextOffset, emittedLlmMessageIds: nextIds,
         ...(provider !== undefined ? { provider } : {}),
@@ -173,15 +181,18 @@ export function emitCodexLlmUsageEvents(
   sessionRef: string | undefined,
   model: string | undefined,
   provider?: string,
+  child?: { harnessAgentId: string },
 ): number {
   if (events.length === 0) return 0;
   let emitted = 0;
   try {
     for (const usage of events) {
-      const usageModel = usage.model === null ? undefined : (usage.model ?? model);
+      // A SubagentStop hook can carry its parent's model. A child call is
+      // attributed only when the child's own rollout identifies its model.
+      const usageModel = usage.model === null ? undefined : (usage.model ?? (child === undefined ? model : undefined));
       if (usageModel === undefined) continue;
-      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, usageModel, provider));
-      const eventId = deterministicEventId(sessionRef ?? usage.responseId, usage.responseId);
+      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, usageModel, provider, child?.harnessAgentId));
+      const eventId = deterministicEventId(sessionRef ?? usage.responseId, child === undefined ? usage.responseId : `${child.harnessAgentId}|${usage.responseId}`);
       void sink.emit('llm.completed', payload, eventId);
       emitted += 1;
     }

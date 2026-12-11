@@ -9,7 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { EventSink } from '@adastracomputing/aer-emit';
 import type { HookEvent } from './normalize.js';
-import { shouldScanCodexTranscript, emitTranscriptLlmUsageForCodex } from './codex-transcript.js';
+import { shouldScanCodexTranscript, emitTranscriptLlmUsageForCodex, scanCodexTranscriptForLlmUsage, emitCodexLlmUsageEvents, FIRST_SCAN_MAX_EVENTS } from './codex-transcript.js';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 
 function tokenUsageRecordLine(responseId: string, opts: Partial<{ turnId: string; inTok: number; outTok: number }> = {}): string {
@@ -51,7 +51,7 @@ function toolEndEvent(transcriptPath: string, model = 'gpt-5.1-codex'): HookEven
 
 describe('shouldScanCodexTranscript', () => {
   it('is true for codex tool_end/turn_end/session_end with a transcript path', () => {
-    for (const kind of ['tool_end', 'turn_end', 'session_end'] as const) {
+    for (const kind of ['tool_end', 'turn_end', 'session_end', 'subagent_end'] as const) {
       const event: HookEvent = { kind, transcriptPath: '/t.jsonl', meta: { harness: 'codex' } };
       expect(shouldScanCodexTranscript(event)).toBe(true);
     }
@@ -73,6 +73,26 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     file = path.join(dir, 'rollout.jsonl');
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  it('uses stable, child-scoped event IDs on repeated stop hooks', () => {
+    const { sink, seen } = collectingSink();
+    const usage = [{ responseId: 'resp_1', model: 'gpt-child', inputTokens: 4, outputTokens: 6 }];
+    emitCodexLlmUsageEvents(usage, sink, 'parent-session', 'gpt-parent', undefined, { harnessAgentId: 'child-a' });
+    emitCodexLlmUsageEvents(usage, sink, 'parent-session', 'gpt-parent', undefined, { harnessAgentId: 'child-a' });
+    emitCodexLlmUsageEvents(usage, sink, 'parent-session', 'gpt-parent', undefined, { harnessAgentId: 'child-b' });
+    expect(seen.map((e) => e.id)).toEqual([seen[0]!.id, seen[0]!.id, seen[2]!.id]);
+    expect(seen[0]!.id).not.toBe(seen[2]!.id);
+    expect(seen.map((e) => e.payload['harness_agent_id'])).toEqual(['child-a', 'child-a', 'child-b']);
+  });
+
+  it('reports calls lost to the first-scan cap instead of silently treating coverage as complete', () => {
+    fs.writeFileSync(file, turnContextLine('turn_1', 'gpt-child') + '\n' +
+      Array.from({ length: FIRST_SCAN_MAX_EVENTS + 3 }, (_, i) => tokenUsageRecordLine(`resp_${i}`)).join('\n') + '\n');
+    const scan = scanCodexTranscriptForLlmUsage(toolEndEvent(file), {});
+    expect(scan.events).toHaveLength(FIRST_SCAN_MAX_EVENTS);
+    expect(scan.droppedEvents).toBe(3);
+    expect(scan.incomplete).toBe(true);
+  });
 
   it('uses each rollout turn model when a delayed hook scans calls across a model switch', () => {
     fs.writeFileSync(file, [

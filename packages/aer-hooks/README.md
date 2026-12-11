@@ -215,9 +215,13 @@ and the input/output token counts, read from the transcript's `message.model`
 and `message.usage` fields plus the entry's id, timestamp and subagent type,
 never the prompt or completion text. A Codex rollout transcript contributes
 the same `llm.completed` event from its `token_usage_record` lines, each
-carrying only a response id, a turn id and input/output token counts; the
-model comes from the hook event itself (Codex sends it on every event), since
-the rollout line carries none. Every payload, whatever tool produced it, is filtered against the set
+carrying only a response id, a turn id and input/output token counts. The
+model comes from the matching rollout turn when available, or from the hook
+event for the main thread. At `SubagentStop`, the hook scans the completed
+child rollout separately and attributes calls to the child only when that
+rollout identifies its model. Large completed rollouts are capped: parsed
+calls dropped by the cap are counted, and unread earlier bytes produce a
+partial-coverage warning. Every payload is filtered against the set
 of keys AER ingest stores before it is sent, so a value the record could not
 hold never reaches the wire either.
 

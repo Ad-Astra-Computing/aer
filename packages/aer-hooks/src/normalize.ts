@@ -500,11 +500,13 @@ export function normalizeCodex(payload: unknown, lifecycle: Lifecycle = 1): Hook
   if (sessionRef !== undefined) event.sessionRef = sessionRef;
   const cwd = asString(p['cwd']);
   if (cwd !== undefined) event.cwd = cwd;
-  // Not identifier()-restricted: this is a local filesystem path used only to
-  // open the rollout transcript for reading (see codex-transcript.ts), never
-  // put on the wire. Mirrors normalizeClaudeCode's transcript_path.
-  const transcriptPath = asString(p['transcript_path']);
+  // Codex supplies the completed child's rollout at SubagentStop. Keep its
+  // path local and separate from the parent's incremental transcript cursor.
+  const parentTranscriptPath = asString(p['transcript_path']);
+  const agentTranscriptPath = kind === 'subagent_end' ? asString(p['agent_transcript_path']) : undefined;
+  const transcriptPath = agentTranscriptPath ?? parentTranscriptPath;
   if (transcriptPath !== undefined) event.transcriptPath = transcriptPath;
+  if (agentTranscriptPath !== undefined && agentTranscriptPath !== parentTranscriptPath) event.separateAgentTranscript = true;
   event.meta = commonMeta(p, 'codex', kind);
 
   if (kind === 'tool_start' || kind === 'tool_end') {
