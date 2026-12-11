@@ -126,7 +126,7 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]!.type).toBe('llm.completed');
     expect(seen[0]!.payload).toMatchObject({
-      model: 'gpt-5.1-codex', provider: 'openai', input_tokens: 12, output_tokens: 340, turn_id: 'turn_1',
+      model: 'gpt-5.1-codex', provider: 'openai', input_tokens: 12, output_tokens: 340, turn_id: 'turn_1', main_thread: true,
     });
     for (const key of Object.keys(seen[0]!.payload)) expect(INGEST_PAYLOAD_KEYS.has(key)).toBe(true);
     expect(result.emitted).toBe(1);

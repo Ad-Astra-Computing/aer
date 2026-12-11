@@ -658,8 +658,8 @@ describe('aer-hook Codex transcript llm usage', () => {
     await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, model: 'gpt-parent', tool_name: 'shell', tool_input: {}, tool_response: {} });
     const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
     expect(usage).toHaveLength(3);
-    expect(usage.map((e) => [e.payload['model'], e.payload['harness_agent_id']])).toEqual([
-      ['gpt-parent', undefined], ['gpt-child', 'child-7'], ['gpt-parent', undefined],
+    expect(usage.map((e) => [e.payload['model'], e.payload['harness_agent_id'], e.payload['main_thread']])).toEqual([
+      ['gpt-parent', undefined, true], ['gpt-child', 'child-7', undefined], ['gpt-parent', undefined, true],
     ]);
     expect(postedEvents.some((e) => e.event_type === 'tool.completed' && e.payload['harness_agent_id'] === 'child-7')).toBe(true);
   });

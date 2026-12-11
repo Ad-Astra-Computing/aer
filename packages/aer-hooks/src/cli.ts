@@ -469,7 +469,7 @@ function buildQueuedEvents(
     ? event.meta['harness_agent_id'] as string : undefined;
   if (!subagentTranscript || childId !== undefined) {
     emitCodexLlmUsageEvents(codexScan.events, sink, event.sessionRef, codexModel, codexScan.state.provider,
-      childId === undefined ? undefined : { harnessAgentId: childId });
+      childId === undefined ? undefined : { harnessAgentId: childId }, !isSubagentEvent(event));
   }
   if (!subagentTranscript) {
     if (scan.state.transcriptPath !== undefined) state.transcriptPath = scan.state.transcriptPath;

@@ -100,9 +100,10 @@ function deterministicEventId(sessionRef: string, responseId: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${variant}${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-function toPayload(usage: CodexUsageEvent, sessionRef: string | undefined, model: string, provider: string | undefined, harnessAgentId?: string): Record<string, unknown> {
+function toPayload(usage: CodexUsageEvent, sessionRef: string | undefined, model: string, provider: string | undefined, harnessAgentId?: string, mainThread = false): Record<string, unknown> {
   const payload: Record<string, unknown> = { model, ok: true, source: 'harness_transcript' };
   if (harnessAgentId !== undefined) payload['harness_agent_id'] = harnessAgentId;
+  if (mainThread) payload['main_thread'] = true;
   const resolvedProvider = provider ?? providerOf(model);
   if (resolvedProvider !== undefined) payload['provider'] = resolvedProvider;
   if (usage.inputTokens !== undefined) payload['input_tokens'] = usage.inputTokens;
@@ -182,6 +183,7 @@ export function emitCodexLlmUsageEvents(
   model: string | undefined,
   provider?: string,
   child?: { harnessAgentId: string },
+  mainThread = false,
 ): number {
   if (events.length === 0) return 0;
   let emitted = 0;
@@ -191,7 +193,7 @@ export function emitCodexLlmUsageEvents(
       // attributed only when the child's own rollout identifies its model.
       const usageModel = usage.model === null ? undefined : (usage.model ?? (child === undefined ? model : undefined));
       if (usageModel === undefined) continue;
-      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, usageModel, provider, child?.harnessAgentId));
+      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, usageModel, provider, child?.harnessAgentId, mainThread));
       const eventId = deterministicEventId(sessionRef ?? usage.responseId, child === undefined ? usage.responseId : `${child.harnessAgentId}|${usage.responseId}`);
       void sink.emit('llm.completed', payload, eventId);
       emitted += 1;
@@ -216,6 +218,12 @@ export function emitTranscriptLlmUsageForCodex(
   sessionRef: string | undefined,
 ): CodexTranscriptUsageResult {
   const scan = scanCodexTranscriptForLlmUsage(event, prior);
-  const emitted = emitCodexLlmUsageEvents(scan.events, sink, sessionRef, modelOf(event), scan.state.provider);
+  const separateChild = event.kind === 'subagent_end' && event.separateAgentTranscript === true;
+  const childId = typeof event.meta?.['harness_agent_id'] === 'string'
+    ? event.meta['harness_agent_id'] as string : undefined;
+  if (separateChild && childId === undefined) return { emitted: 0, state: scan.state };
+  const emitted = emitCodexLlmUsageEvents(scan.events, sink, sessionRef, modelOf(event), scan.state.provider,
+    separateChild && childId !== undefined ? { harnessAgentId: childId } : undefined,
+    childId === undefined && event.kind !== 'subagent_end');
   return { emitted, state: scan.state };
 }

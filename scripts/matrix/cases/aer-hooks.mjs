@@ -559,6 +559,7 @@ export default function register(registry) {
     c.assert.equal(calls.length, 3, 'parent, child and resumed parent model calls');
     c.assert.equal(calls.map((e) => `${e.payload.model}:${e.payload.harness_agent_id ?? 'parent'}`).join(','),
       'gpt-parent:parent,gpt-child:child-7,gpt-parent:parent', 'model attribution');
+    c.assert.equal(calls.map((e) => e.payload.main_thread ?? false).join(','), 'true,false,true', 'main-thread attribution');
     c.assert.ok(byType(sink, 'tool.completed').some((e) => e.payload.harness_agent_id === 'child-7'), 'child tool not attributed');
     c.assert.equal(opens(sink).length, 1, 'child opened a separate session');
   });
