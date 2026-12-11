@@ -16,9 +16,9 @@ import { deadPort } from '../lib/sink.mjs';
 
 const PKG = '@adastracomputing/aer-hooks';
 // Mirrors LIFECYCLE_EVENTS, CLAUDE_EVENTS and CODEX_EVENTS in install.ts.
-// ConfigChange is Claude-only; Codex does not offer that hook.
+// ConfigChange and UserPromptExpansion are Claude-only.
 const LIFECYCLE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'PermissionRequest', 'PermissionDenied'];
-const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange'];
+const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange', 'UserPromptExpansion'];
 const eventsFor = (harness) => harness === 'claude-code' ? CLAUDE_EVENTS : LIFECYCLE_EVENTS;
 const V2 = ['--harness', 'claude-code', '--lifecycle', 'v2'];
 const CODEX_V2 = ['--harness', 'codex', '--lifecycle', 'v2'];
@@ -308,6 +308,25 @@ export default function register(registry) {
     }
     const st2 = await c.bin('aer-hooks', ['status', '--json'], { env, cwd: home });
     c.assert.ok(!JSON.parse(st2.stdout).hooks.stale_registrations.some((s) => s.reason === 'missing_lifecycle_v2'), 'still stale after install');
+  });
+
+  t.case('aer-hook claude-code: direct slash request records only its command name', async (c) => {
+    const home = c.home();
+    const sink = await c.sink();
+    const env = hookEnv(c, home, sink.url);
+    const sid = randomUUID();
+    await fire(c, env, { hook_event_name: 'SessionStart', session_id: sid });
+    await fire(c, env, {
+      hook_event_name: 'UserPromptExpansion', session_id: sid,
+      expansion_type: 'slash_command', command_name: 'review',
+      command_args: 'private-canary', prompt: '/review private-canary',
+    });
+    await fire(c, env, { hook_event_name: 'SessionEnd', session_id: sid });
+    c.assert.equal(await completed(sink, 1), 1, 'session completed');
+    const requests = byType(sink, 'command.expansion_requested');
+    c.assert.equal(requests.length, 1, 'direct command request count');
+    c.assert.equal(requests[0].payload.command_name, 'review', 'bounded command name');
+    c.assert.excludes(JSON.stringify(sink.events()), 'private-canary', 'prompt or args reached the sink');
   });
 
   t.case('install: usage errors exit non-zero', async (c) => {

@@ -236,6 +236,10 @@ export function emitHookEvent(
     };
 
     switch (event.kind) {
+      case 'command_expansion': {
+        if (event.commandName !== undefined) send('command.expansion_requested', { command_name: event.commandName });
+        return sent;
+      }
       case 'tool_start': {
         recordOpenCall(state, event.meta?.['tool_use_id'] as string | undefined, event.callDigest, now);
         if (event.tool === undefined) return unnamedTool(send);
