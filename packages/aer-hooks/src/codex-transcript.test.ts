@@ -109,6 +109,21 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     expect(result.state.turnModel).toBe('claude-sonnet-4.5');
   });
 
+  it('records the rollout provider and model when Codex omits model from the hook event', () => {
+    fs.writeFileSync(file, [
+      sessionMetaLine('openai'),
+      turnContextLine('turn_1', 'gpt-6-sol'),
+      tokenUsageRecordLine('resp_1', { turnId: 'turn_1', inTok: 12, outTok: 34 }),
+    ].join('\n') + '\n');
+    const { sink, seen } = collectingSink();
+    const noHookModel: HookEvent = { kind: 'tool_end', transcriptPath: file, sessionRef: 'hs-1', meta: { harness: 'codex' } };
+    const result = emitTranscriptLlmUsageForCodex(noHookModel, sink, {}, 'hs-1');
+    expect(result.emitted).toBe(1);
+    expect(seen[0]!.payload).toMatchObject({
+      provider: 'openai', model: 'gpt-6-sol', input_tokens: 12, output_tokens: 34, main_thread: true,
+    });
+  });
+
   it('retains turn model across incremental scans and skips a usage record for another turn', () => {
     fs.writeFileSync(file, turnContextLine('turn_1', 'gpt-5.1-codex') + '\n');
     const { sink, seen } = collectingSink();
