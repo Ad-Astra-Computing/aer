@@ -349,6 +349,7 @@ describe('aer-hook Claude Code transcript llm usage', () => {
       fetch: fetchImpl, readInput: async () => JSON.stringify({ session_id: sid, ...payload }),
     });
     await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: agentPath, agent_id: 'agent-42', tool_name: 'Bash', tool_input: {}, tool_response: {} });
     await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: agentPath, agent_id: 'agent-42' });
     fs.appendFileSync(parentPath, assistantLine('parent-2', 'p2') + '\n');
     await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, tool_name: 'Bash', tool_input: {}, tool_response: {} });
@@ -635,6 +636,57 @@ describe('aer-hook Codex transcript llm usage', () => {
     const llm = postedEvents.find((e) => e.event_type === 'llm.completed');
     expect(llm).toBeDefined();
     expect(llm!.payload).toMatchObject({ model: 'gpt-5.1-codex', provider: 'openai', input_tokens: 12, output_tokens: 340, turn_id: 'turn_1' });
+  });
+
+  it('attributes a Codex child rollout to the child without replacing the parent scan cursor', async () => {
+    const parentPath = path.join(transcriptDir, 'parent.jsonl');
+    const childPath = path.join(transcriptDir, 'child.jsonl');
+    fs.writeFileSync(parentPath, sessionMetaLine('openai') + '\n' +
+      JSON.stringify({ type: 'turn_context', payload: { turn_id: 'turn_p', model: 'gpt-parent' } }) + '\n' +
+      tokenUsageRecordLine('parent-1', 'turn_p') + '\n');
+    fs.writeFileSync(childPath, sessionMetaLine('openai') + '\n' +
+      JSON.stringify({ type: 'turn_context', payload: { turn_id: 'turn_c', model: 'gpt-child' } }) + '\n' +
+      tokenUsageRecordLine('child-1', 'turn_c') + '\n');
+    const sid = 'codex-child-cursor';
+    const run = (payload: Record<string, unknown>) => runHook(['--harness', 'codex'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify({ session_id: sid, ...payload }),
+    });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, model: 'gpt-parent', tool_name: 'shell', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'PostToolUse', transcript_path: childPath, agent_id: 'child-7', agent_type: 'reviewer', model: 'gpt-child', tool_name: 'shell', tool_input: {}, tool_response: {} });
+    await run({ hook_event_name: 'SubagentStop', transcript_path: parentPath, agent_transcript_path: childPath, agent_id: 'child-7', model: 'gpt-parent' });
+    fs.appendFileSync(parentPath, tokenUsageRecordLine('parent-2', 'turn_p') + '\n');
+    await run({ hook_event_name: 'PostToolUse', transcript_path: parentPath, model: 'gpt-parent', tool_name: 'shell', tool_input: {}, tool_response: {} });
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(3);
+    expect(usage.map((e) => [e.payload['model'], e.payload['harness_agent_id'], e.payload['main_thread']])).toEqual([
+      ['gpt-parent', undefined, true], ['gpt-child', 'child-7', undefined], ['gpt-parent', undefined, true],
+    ]);
+    expect(postedEvents.some((e) => e.event_type === 'tool.completed' && e.payload['harness_agent_id'] === 'child-7')).toBe(true);
+  });
+
+  it('does not assign the parent hook model to a Codex child call with no rollout model', async () => {
+    const childPath = path.join(transcriptDir, 'child-no-model.jsonl');
+    fs.writeFileSync(childPath, tokenUsageRecordLine('child-no-model') + '\n');
+    await runHook(['--harness', 'codex'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify({
+        hook_event_name: 'SubagentStop', session_id: 'codex-child-no-model',
+        agent_id: 'child-8', agent_transcript_path: childPath, model: 'gpt-parent',
+      }),
+    });
+    expect(postedEvents.filter((e) => e.event_type === 'llm.completed')).toHaveLength(0);
+  });
+
+  it('does not emit an unattributed child model call if Codex omits its child ID', async () => {
+    const childPath = path.join(transcriptDir, 'child-no-id.jsonl');
+    fs.writeFileSync(childPath, JSON.stringify({ type: 'turn_context', payload: { turn_id: 'turn_c', model: 'gpt-child' } }) + '\n' +
+      tokenUsageRecordLine('child-no-id', 'turn_c') + '\n');
+    await runHook(['--harness', 'codex'], envWith(), {
+      fetch: fetchImpl, readInput: async () => JSON.stringify({
+        hook_event_name: 'SubagentStop', session_id: 'codex-child-no-id',
+        agent_transcript_path: childPath, model: 'gpt-parent',
+      }),
+    });
+    expect(postedEvents.filter((e) => e.event_type === 'llm.completed')).toHaveLength(0);
   });
 
   it('through the real hook entrypoint, reads the provider off session_meta rather than guessing from the model name', async () => {

@@ -9,7 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { EventSink } from '@adastracomputing/aer-emit';
 import type { HookEvent } from './normalize.js';
-import { shouldScanCodexTranscript, emitTranscriptLlmUsageForCodex } from './codex-transcript.js';
+import { shouldScanCodexTranscript, emitTranscriptLlmUsageForCodex, scanCodexTranscriptForLlmUsage, emitCodexLlmUsageEvents, FIRST_SCAN_MAX_EVENTS } from './codex-transcript.js';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 
 function tokenUsageRecordLine(responseId: string, opts: Partial<{ turnId: string; inTok: number; outTok: number }> = {}): string {
@@ -51,7 +51,7 @@ function toolEndEvent(transcriptPath: string, model = 'gpt-5.1-codex'): HookEven
 
 describe('shouldScanCodexTranscript', () => {
   it('is true for codex tool_end/turn_end/session_end with a transcript path', () => {
-    for (const kind of ['tool_end', 'turn_end', 'session_end'] as const) {
+    for (const kind of ['tool_end', 'turn_end', 'session_end', 'subagent_end'] as const) {
       const event: HookEvent = { kind, transcriptPath: '/t.jsonl', meta: { harness: 'codex' } };
       expect(shouldScanCodexTranscript(event)).toBe(true);
     }
@@ -74,6 +74,26 @@ describe('emitTranscriptLlmUsageForCodex', () => {
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+  it('uses stable, child-scoped event IDs on repeated stop hooks', () => {
+    const { sink, seen } = collectingSink();
+    const usage = [{ responseId: 'resp_1', model: 'gpt-child', inputTokens: 4, outputTokens: 6 }];
+    emitCodexLlmUsageEvents(usage, sink, 'parent-session', 'gpt-parent', undefined, { harnessAgentId: 'child-a' });
+    emitCodexLlmUsageEvents(usage, sink, 'parent-session', 'gpt-parent', undefined, { harnessAgentId: 'child-a' });
+    emitCodexLlmUsageEvents(usage, sink, 'parent-session', 'gpt-parent', undefined, { harnessAgentId: 'child-b' });
+    expect(seen.map((e) => e.id)).toEqual([seen[0]!.id, seen[0]!.id, seen[2]!.id]);
+    expect(seen[0]!.id).not.toBe(seen[2]!.id);
+    expect(seen.map((e) => e.payload['harness_agent_id'])).toEqual(['child-a', 'child-a', 'child-b']);
+  });
+
+  it('reports calls lost to the first-scan cap instead of silently treating coverage as complete', () => {
+    fs.writeFileSync(file, turnContextLine('turn_1', 'gpt-child') + '\n' +
+      Array.from({ length: FIRST_SCAN_MAX_EVENTS + 3 }, (_, i) => tokenUsageRecordLine(`resp_${i}`)).join('\n') + '\n');
+    const scan = scanCodexTranscriptForLlmUsage(toolEndEvent(file), {});
+    expect(scan.events).toHaveLength(FIRST_SCAN_MAX_EVENTS);
+    expect(scan.droppedEvents).toBe(3);
+    expect(scan.incomplete).toBe(true);
+  });
+
   it('uses each rollout turn model when a delayed hook scans calls across a model switch', () => {
     fs.writeFileSync(file, [
       sessionMetaLine('openai'),
@@ -87,6 +107,21 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     expect(seen.map((e) => e.payload['model'])).toEqual(['gpt-5.1-codex', 'claude-sonnet-4.5']);
     expect(result.state.turnId).toBe('turn_2');
     expect(result.state.turnModel).toBe('claude-sonnet-4.5');
+  });
+
+  it('records the rollout provider and model when Codex omits model from the hook event', () => {
+    fs.writeFileSync(file, [
+      sessionMetaLine('openai'),
+      turnContextLine('turn_1', 'gpt-6-sol'),
+      tokenUsageRecordLine('resp_1', { turnId: 'turn_1', inTok: 12, outTok: 34 }),
+    ].join('\n') + '\n');
+    const { sink, seen } = collectingSink();
+    const noHookModel: HookEvent = { kind: 'tool_end', transcriptPath: file, sessionRef: 'hs-1', meta: { harness: 'codex' } };
+    const result = emitTranscriptLlmUsageForCodex(noHookModel, sink, {}, 'hs-1');
+    expect(result.emitted).toBe(1);
+    expect(seen[0]!.payload).toMatchObject({
+      provider: 'openai', model: 'gpt-6-sol', input_tokens: 12, output_tokens: 34, main_thread: true,
+    });
   });
 
   it('retains turn model across incremental scans and skips a usage record for another turn', () => {
@@ -106,7 +141,7 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     expect(seen).toHaveLength(1);
     expect(seen[0]!.type).toBe('llm.completed');
     expect(seen[0]!.payload).toMatchObject({
-      model: 'gpt-5.1-codex', provider: 'openai', input_tokens: 12, output_tokens: 340, turn_id: 'turn_1',
+      model: 'gpt-5.1-codex', provider: 'openai', input_tokens: 12, output_tokens: 340, turn_id: 'turn_1', main_thread: true,
     });
     for (const key of Object.keys(seen[0]!.payload)) expect(INGEST_PAYLOAD_KEYS.has(key)).toBe(true);
     expect(result.emitted).toBe(1);

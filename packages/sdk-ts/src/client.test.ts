@@ -114,12 +114,11 @@ describe('createAerClient.emit', () => {
   it('flushes periodically on the configured interval', async () => {
     // Real timers, not fake ones: advancing fake timers only flushes
     // timer-driven microtasks, not the extra hop msw's fetch interception
-    // adds, so the batch can still be in flight when the assertion runs.
-    // The 207-rejection test below uses this same real-timer pattern.
+    // adds. Wait for the observed batch instead of assuming a fixed delay
+    // is enough on loaded CI runners.
     const c = makeClient({ batchSize: 100, flushIntervalMs: 20 });
     await c.emit('session.started', {});
-    await new Promise((r) => setTimeout(r, 60));
-    expect(receivedBatches).toHaveLength(1);
+    await vi.waitFor(() => expect(receivedBatches).toHaveLength(1), { timeout: 3000 });
     await c.close();
   });
 
@@ -257,9 +256,8 @@ describe('createAerClient: internally-triggered flush results', () => {
       onIngestResult: (r) => results.push(r),
     });
     await c.emit('tool.started', { tool: 'x' });
-    await new Promise((r) => setTimeout(r, 60));
+    await vi.waitFor(() => expect(results).toHaveLength(1), { timeout: 3000 });
     await c.close();
-    expect(results.length).toBeGreaterThanOrEqual(1);
     expect(results[0]).toEqual({ accepted: 1, rejected: 1, errors: [{ index: 0 }] });
   });
 

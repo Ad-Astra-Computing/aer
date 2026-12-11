@@ -149,6 +149,27 @@ describe('Claude Code metadata', () => {
     expect(e.meta?.['harness_agent_id']).toBe('agent-42');
   });
 
+  it('uses the Codex child transcript at SubagentStop without confusing it with the parent', () => {
+    const e = normalizeCodex({
+      hook_event_name: 'SubagentStop', session_id: 's1', agent_id: 'child-7',
+      transcript_path: '/parent.jsonl', agent_transcript_path: '/child.jsonl',
+    }, 2);
+    expect(e).toMatchObject({
+      kind: 'subagent_end', transcriptPath: '/child.jsonl', separateAgentTranscript: true,
+      meta: { harness: 'codex', harness_agent_id: 'child-7' },
+    });
+  });
+
+  it('retains a Codex child ID on a tool hook for the child activity lane', () => {
+    const e = normalizeCodex({
+      hook_event_name: 'PreToolUse', session_id: 'child-session', agent_id: 'child-7',
+      agent_type: 'reviewer', tool_name: 'shell', tool_input: { command: 'ls' },
+    }, 2);
+    expect(e).toMatchObject({
+      kind: 'tool_start', meta: { harness: 'codex', harness_agent_id: 'child-7', agent_type: 'reviewer' },
+    });
+  });
+
   it('does not treat the parent transcript as a separate agent file when both paths match', () => {
     const e = normalizeClaudeCode({
       hook_event_name: 'SubagentStop', session_id: 's1', agent_id: 'agent-42',

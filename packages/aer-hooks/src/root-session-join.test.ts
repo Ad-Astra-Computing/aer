@@ -50,6 +50,12 @@ describe('ADR-023 B1: root-session join and the no-lead-no-open rule', () => {
     });
   }
 
+  function fireCodex(payload: Record<string, unknown>, deps: RunHookDeps = {}): Promise<void> {
+    return runHook(['--harness', 'codex', '--lifecycle', 'v2'], envWith(), {
+      readInput: async () => JSON.stringify(payload), fetch: fetchImpl, ...deps,
+    });
+  }
+
   beforeEach(() => {
     cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer-hooks-root-'));
     opens = 0;
@@ -117,6 +123,17 @@ describe('ADR-023 B1: root-session join and the no-lead-no-open rule', () => {
       { hook_event_name: 'PreToolUse', session_id: 'sub-1', tool_name: 'Bash', tool_input: {}, agent_id: 'agent-42' },
       { ownPpid: leadPpid },
     );
+    expect(opens).toBe(1);
+    expect(new Set(eventSessionIds)).toEqual(new Set(['sess-1']));
+  });
+
+  it('joins a Codex child tool hook with its own session id to the root record', async () => {
+    const leadPpid = 4545;
+    await fireCodex({ hook_event_name: 'SessionStart', session_id: 'codex-root' }, { ownPpid: leadPpid });
+    await fireCodex({
+      hook_event_name: 'PreToolUse', session_id: 'codex-child', agent_id: 'child-7',
+      agent_type: 'reviewer', tool_name: 'shell', tool_input: {},
+    }, { ownPpid: leadPpid });
     expect(opens).toBe(1);
     expect(new Set(eventSessionIds)).toEqual(new Set(['sess-1']));
   });
