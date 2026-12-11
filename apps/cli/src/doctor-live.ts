@@ -34,7 +34,7 @@ export async function runLiveChecks(input: LiveDoctorInput): Promise<DoctorRepor
   // 2. API reachable + ready (DB + R2).
   let reachable = false;
   try {
-    const res = await fetchFn(`${baseUrl}/readyz`, { method: 'GET' });
+    const res = await fetchFn(`${baseUrl}/readyz`, { method: 'GET', headers: { 'accept-encoding': 'identity' } });
     reachable = res.ok;
     checks.push({
       name: 'API reachable (/readyz)',
@@ -57,7 +57,7 @@ export async function runLiveChecks(input: LiveDoctorInput): Promise<DoctorRepor
     checks.push({ name: 'tenant auth', ok: false, detail: 'skipped, API not reachable' });
   } else {
     try {
-      const res = await fetchFn(`${baseUrl}/v1/agents`, { headers: { authorization: `Bearer ${input.apiKey}` } });
+      const res = await fetchFn(`${baseUrl}/v1/agents`, { headers: { authorization: `Bearer ${input.apiKey}`, 'accept-encoding': 'identity' } });
       if (res.ok) {
         tenantAuthOk = true;
         checks.push({ name: 'tenant auth', ok: true, detail: 'API key accepted (GET /v1/agents 200)' });
@@ -86,7 +86,8 @@ export async function runLiveChecks(input: LiveDoctorInput): Promise<DoctorRepor
     checks.push({ name: 'usage cap', ok: false, detail: 'skipped, tenant auth already failed' });
   } else {
     try {
-      const res = await fetchFn(`${baseUrl}/v1/usage`, { headers: { authorization: `Bearer ${input.apiKey}` } });
+      const res = await fetchFn(`${baseUrl}/v1/usage`, { headers: { authorization: `Bearer ${input.apiKey}`, 'accept-encoding': 'identity' } });
+      await assertUncompressed(res);
       if (res.ok) {
         const body = (await res.json()) as {
           state?: string;
@@ -130,7 +131,7 @@ export async function runLiveChecks(input: LiveDoctorInput): Promise<DoctorRepor
       checks.push({ name: 'agent_id', ok: false, detail: 'skipped, needs a reachable API and a valid key' });
     } else {
       try {
-        const res = await fetchFn(`${baseUrl}/v1/agents`, { headers: { authorization: `Bearer ${input.apiKey}` } });
+        const res = await fetchFn(`${baseUrl}/v1/agents`, { headers: { authorization: `Bearer ${input.apiKey}`, 'accept-encoding': 'identity' } });
         await assertUncompressed(res);
         if (res.ok) {
           const body = (await res.json()) as { agents?: Array<{ agent_id?: string; status?: string }> };

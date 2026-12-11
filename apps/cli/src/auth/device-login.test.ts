@@ -39,6 +39,7 @@ describe('startDeviceLogin', () => {
     expect(result).toEqual(START);
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('https://api.test/v1/cli/device');
+    expect(new Headers(init.headers).get('accept-encoding')).toBe('identity');
     expect(JSON.parse(init.body as string)).toEqual({ client: 'aer-cli/1.0.0', hostname: 'my-box' });
   });
 
@@ -368,6 +369,8 @@ describe('CVE-2026-111497 (Brotli decoder RCE)', () => {
       pollForToken(START, { baseUrl: 'https://api.test', client: 'aer-cli/1.0.0', fetchImpl, sleep: immediateSleep() }),
     ).rejects.toThrow(/CVE-2026-111497/);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
+    expect(new Headers(init.headers).get('accept-encoding')).toBe('identity');
   });
 });
 

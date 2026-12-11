@@ -33,7 +33,7 @@ async function listRows(opts: SessionListOpts): Promise<SessionRow[]> {
   if (opts.agentId) q.set('agent_id', opts.agentId);
   q.set('limit', '50');
   const res = await f(`${opts.baseUrl.replace(/\/+$/, '')}/v1/sessions?${q.toString()}`, {
-    headers: { authorization: `Bearer ${opts.apiKey}` },
+    headers: { authorization: `Bearer ${opts.apiKey}`, 'accept-encoding': 'identity' },
   });
   await assertUncompressed(res);
   if (!res.ok) throw new Error(`GET /v1/sessions answered ${res.status}`);

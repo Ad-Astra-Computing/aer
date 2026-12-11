@@ -36,7 +36,7 @@ export async function revokeCliKey(baseUrl: string, apiKey: string, fetchImpl?: 
   try {
     const res = await f(`${trimUrl(baseUrl)}/v1/cli/logout`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}` },
+      headers: { authorization: `Bearer ${apiKey}`, 'accept-encoding': 'identity' },
     });
     return res.ok;
   } catch {
@@ -56,7 +56,7 @@ async function logoutOne(baseUrl: string, deps: LogoutDeps): Promise<void> {
   try {
     res = await f(`${trimUrl(baseUrl)}/v1/cli/logout`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${cred.api_key}` },
+      headers: { authorization: `Bearer ${cred.api_key}`, 'accept-encoding': 'identity' },
     });
     // CVE-2026-111497: inside the same try as the fetch, so a refusal takes
     // the same best-effort fallback as a dropped connection, never escaping

@@ -14,11 +14,13 @@ const BASE = 'http://test.local';
 const KEY = 'test-key-abc';
 
 let lastAuth: string | null = null;
+let lastAcceptEncoding: string | null = null;
 let lastBody: unknown = null;
 
 const server = setupServer(
   http.get(`${BASE}/v1/webhooks`, ({ request }) => {
     lastAuth = request.headers.get('authorization');
+    lastAcceptEncoding = request.headers.get('accept-encoding');
     return HttpResponse.json({ webhooks: [{ webhook_id: 'wh-1', url: 'https://x' }] });
   }),
   http.post(`${BASE}/v1/webhooks`, async ({ request }) => {
@@ -59,6 +61,7 @@ describe('CLI webhooks', () => {
   it('list passes bearer token', async () => {
     const r = await listWebhooks({ baseUrl: BASE, apiKey: KEY }) as { webhooks: unknown[] };
     expect(lastAuth).toBe(`Bearer ${KEY}`);
+    expect(lastAcceptEncoding).toBe('identity');
     expect(r.webhooks).toHaveLength(1);
   });
 

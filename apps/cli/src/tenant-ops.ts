@@ -12,7 +12,7 @@ export interface TenantOpts {
 }
 
 function authHeaders(apiKey: string): Record<string, string> {
-  return { authorization: `Bearer ${apiKey}` };
+  return { authorization: `Bearer ${apiKey}`, 'accept-encoding': 'identity' };
 }
 
 function authedFetch(opts: TenantOpts) {
@@ -23,7 +23,7 @@ function authedFetch(opts: TenantOpts) {
       ...init,
       headers: {
         ...(init?.headers ?? {}),
-        authorization: `Bearer ${opts.apiKey}`,
+        ...authHeaders(opts.apiKey),
       },
     });
     await assertUncompressed(res);

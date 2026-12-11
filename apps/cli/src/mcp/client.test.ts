@@ -9,12 +9,14 @@ const KEY = 'test-key';
 let lastAuth: string | null = null;
 let lastUserAgent: string | null = null;
 let lastClientHeader: string | null = null;
+let lastAcceptEncoding: string | null = null;
 
 const server = setupServer(
   http.get(`${BASE}/v1/agents`, ({ request }) => {
     lastAuth = request.headers.get('authorization');
     lastUserAgent = request.headers.get('user-agent');
     lastClientHeader = request.headers.get('x-aer-client');
+    lastAcceptEncoding = request.headers.get('accept-encoding');
     return HttpResponse.json({ agents: [] });
   }),
   http.get(`${BASE}/v1/rate-limited`, () => new HttpResponse(null, { status: 429, headers: { 'retry-after': '7' } })),
@@ -35,6 +37,7 @@ describe('McpApiClient', () => {
     expect(lastAuth).toBe(`Bearer ${KEY}`);
     expect(lastUserAgent).toBe('aer-cli/0.9.0');
     expect(lastClientHeader).toBe('aer-mcp/0.9.0');
+    expect(lastAcceptEncoding).toBe('identity');
   });
 
   it('maps a 429 to a McpToolError carrying retry_after_seconds from Retry-After', async () => {

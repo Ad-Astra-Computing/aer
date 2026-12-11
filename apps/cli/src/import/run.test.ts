@@ -30,12 +30,13 @@ function transcriptStream(): Readable {
 
 describe('runClaudeCodeImport', () => {
   it('creates a session, POSTs bodies-off events, completes, and summarizes', async () => {
-    const calls: Array<{ url: string; method: string; body: unknown; auth?: string }> = [];
+    const calls: Array<{ url: string; method: string; body: unknown; auth?: string; acceptEncoding?: string }> = [];
     const fetchImpl = (async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
       const auth = (init?.headers as Record<string, string> | undefined)?.['authorization'];
+      const acceptEncoding = (init?.headers as Record<string, string> | undefined)?.['accept-encoding'];
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-      calls.push({ url: u, method: init?.method ?? 'GET', body, auth });
+      calls.push({ url: u, method: init?.method ?? 'GET', body, auth, acceptEncoding });
       if (u.endsWith('/v1/sessions')) {
         return new Response(JSON.stringify({ agent_session_id: SESSION, ingest_token: 'ingest-token-abcdef, ok', status: 'running' }), { status: 201 });
       }
@@ -65,6 +66,7 @@ describe('runClaudeCodeImport', () => {
     expect(eventsCall.auth).toContain('ingest-token');
     const completeCall = calls.find((c) => c.url.endsWith('/complete'))!;
     expect(completeCall).toBeDefined();
+    expect(calls.map((c) => c.acceptEncoding)).toEqual(['identity', 'identity', 'identity']);
 
     // Summary reflects the run.
     expect(summary.session_id).toBe(SESSION);

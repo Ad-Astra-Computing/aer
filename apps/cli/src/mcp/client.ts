@@ -116,6 +116,7 @@ export class McpApiClient {
       headers: {
         ...(init?.headers ?? {}),
         authorization: `Bearer ${this.opts.apiKey}`,
+        'accept-encoding': 'identity',
         'user-agent': `aer-cli/${this.opts.clientVersion}`,
         'x-aer-client': `aer-mcp/${this.opts.clientVersion}`,
       },
