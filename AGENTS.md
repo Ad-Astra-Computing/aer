@@ -17,9 +17,13 @@ installing a shell hook.
 
 Ensure `aer-hook` is installed on a persistent `PATH`, then inspect existing
 wiring with `aer-hooks status`. Obtain the tenant, agent and environment UUIDs.
-Have the owner create a dedicated, agent-bound write key in AER Settings → API
-Keys. The credential saved by `aer login` is separate: hooks never read it, and
-you must not read or reuse the CLI credential store on the owner's behalf.
+Have a workspace admin create a dedicated, agent-bound **write** key in AER
+Settings → API Keys, choosing the target agent and an expiry. Key creation
+requires recent authentication. `aer login` may mint a personal CLI credential,
+but it does not provision the hook key; hooks never read the CLI credential
+store, and you must not read or reuse it on the owner's behalf. If no separate
+hook key is available, report that recording is inactive and stop the setup
+before claiming success.
 
 Put `AER_API_KEY`, `AER_TENANT_ID`, `AER_AGENT_ID` and `AER_ENV_ID` in an
 owner-only file (mode `0600`). Never put the key in a repository, shell profile,
@@ -31,10 +35,11 @@ aer-hooks install codex --env-file "$HOME/.config/aer/hooks.env"
 aer-hooks status
 ```
 
-Start a fresh harness session, approve the AER hooks if Codex asks for trust,
-make a benign tool call, end the session and confirm its record appears in AER.
-Installing hooks cannot reconstruct earlier activity. Report what the canary
-actually verified; a wiring check alone does not prove complete capture.
+Check that the env file contains a nonempty hook key without printing it. Start
+a fresh harness session, approve the AER hooks if Codex asks for trust, make a
+benign tool call, end the session and confirm its record appears in AER. Do not
+call recording active until that canary appears. Installing hooks cannot
+reconstruct earlier activity; a wiring check alone does not prove capture.
 
 ## Adding AER to a project
 
