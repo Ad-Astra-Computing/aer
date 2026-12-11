@@ -14,10 +14,12 @@ const KEY = 'tenant-test-key';
 
 let lastBody: unknown = null;
 let lastAuth: string | null = null;
+let lastAcceptEncoding: string | null = null;
 
 const server = setupServer(
   http.get(`${BASE}/v1/agents`, ({ request }) => {
     lastAuth = request.headers.get('authorization');
+    lastAcceptEncoding = request.headers.get('accept-encoding');
     return HttpResponse.json({ agents: [{ agent_id: 'a-1', name: 'demo' }] });
   }),
   http.post(`${BASE}/v1/agents`, async ({ request }) => {
@@ -26,6 +28,7 @@ const server = setupServer(
     return HttpResponse.json({ agent_id: 'a-new' }, { status: 201 });
   }),
   http.get(`${BASE}/v1/sessions`, ({ request }) => {
+    lastAcceptEncoding = request.headers.get('accept-encoding');
     const url = new URL(request.url);
     return HttpResponse.json({
       _query: Object.fromEntries(url.searchParams.entries()),
@@ -85,6 +88,7 @@ describe('CLI tenant-ops', () => {
   it('listAgents passes bearer + parses response', async () => {
     const r = await listAgents({ baseUrl: BASE, apiKey: KEY }) as { agents: unknown[] };
     expect(lastAuth).toBe(`Bearer ${KEY}`);
+    expect(lastAcceptEncoding).toBe('identity');
     expect(r.agents).toHaveLength(1);
   });
 
@@ -102,6 +106,7 @@ describe('CLI tenant-ops', () => {
     const r = await listSessions({ baseUrl: BASE, apiKey: KEY, agentId: 'a-1', limit: 25 }) as { _query: Record<string, string> };
     expect(r._query.agent_id).toBe('a-1');
     expect(r._query.limit).toBe('25');
+    expect(lastAcceptEncoding).toBe('identity');
   });
 
   it('listSessions omits empty query when no filters', async () => {
