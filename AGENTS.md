@@ -1,12 +1,40 @@
 # AGENTS.md
 
 For an AI coding agent. Most of you are here because someone asked you to add
-AER to their project, so that comes first. Working on this repository itself is
-at the bottom.
+AER to a project or coding harness, so those paths come first. Working on this
+repository itself is at the bottom.
 
 AER records what an agent run actually did and seals it into a signed record
 anyone can verify. Adding it to a Node project takes one command and should not
 require editing application code.
+
+## If asked to record a coding harness
+
+First identify the target. Use `aer-hooks` for Claude Code, Codex CLI and
+Antigravity; use `aer init` for a Node application. For opencode, follow the
+[`aer-hooks` plugin instructions](./packages/aer-hooks/README.md) instead of
+installing a shell hook.
+
+Ensure `aer-hook` is installed on a persistent `PATH`, then inspect existing
+wiring with `aer-hooks status`. Obtain the tenant, agent and environment UUIDs.
+Have the owner create a dedicated, agent-bound write key in AER Settings → API
+Keys. The credential saved by `aer login` is separate: hooks never read it, and
+you must not read or reuse the CLI credential store on the owner's behalf.
+
+Put `AER_API_KEY`, `AER_TENANT_ID`, `AER_AGENT_ID` and `AER_ENV_ID` in an
+owner-only file (mode `0600`). Never put the key in a repository, shell profile,
+command argument or printed output. For Codex, install and check the registration
+as follows; replace `codex` with `claude-code` or `antigravity` for those harnesses:
+
+```sh
+aer-hooks install codex --env-file "$HOME/.config/aer/hooks.env"
+aer-hooks status
+```
+
+Start a fresh harness session, approve the AER hooks if Codex asks for trust,
+make a benign tool call, end the session and confirm its record appears in AER.
+Installing hooks cannot reconstruct earlier activity. Report what the canary
+actually verified; a wiring check alone does not prove complete capture.
 
 ## Adding AER to a project
 
