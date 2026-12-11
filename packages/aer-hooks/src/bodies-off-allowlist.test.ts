@@ -18,7 +18,7 @@ import type { EventSink } from '@adastracomputing/aer-emit';
 // compare against. This only catches an accidental key change here. The
 // real cross-repo guard is scripts/check-client-allowlist-parity.mjs in the
 // monorepo; run it after changing INGEST_PAYLOAD_KEYS.
-const ALLOWLIST_SHA256 = '9e4edf3be1b1a35b6605322f0b2e4ca3768edcb4d20fef5532e716041905f1ea';
+const ALLOWLIST_SHA256 = 'bcfb55815d703dd877f57e5ca0379e2a2c07f40a14855c8e235ca11f6fca778c';
 
 function collectingSink(): { sink: EventSink; seen: Array<{ type: string; payload: Record<string, unknown> }> } {
   const seen: Array<{ type: string; payload: Record<string, unknown> }> = [];

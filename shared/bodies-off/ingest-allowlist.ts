@@ -62,6 +62,8 @@ export const INGEST_PAYLOAD_KEYS: ReadonlySet<string> = new Set<string>([
   'env_set_class', 'history_cleared', 'interpreter_inline', 'ai_cli',
   // Claude Code Skill-tool invocation (skill.invoked): the skill name only.
   'skill',
+  // Direct slash command name only. It may be a skill or a custom command.
+  'command_name',
   // Shell pipeline evidence (also_ran: executable names a shell line ran
   // after its first) and a coverage counter for hosts seen but not reduced
   // to a name (hosts_unreduced, on the closing collector.report).

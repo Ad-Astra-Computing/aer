@@ -7,6 +7,30 @@ import {
   toolCallDigest,
 } from './normalize.js';
 
+describe('Claude direct slash expansion', () => {
+  it('keeps only a safe command name, never prompt, arguments, or source', () => {
+    const event = normalizeClaudeCode({
+      hook_event_name: 'UserPromptExpansion', session_id: 's1',
+      expansion_type: 'slash_command', command_name: 'review',
+      command_args: 'private token', prompt: '/review private token',
+      command_source: 'projectSettings',
+    });
+    expect(event.kind).toBe('command_expansion');
+    expect(event.commandName).toBe('review');
+    expect(JSON.stringify(event)).not.toMatch(/private token|projectSettings/);
+  });
+
+  it('ignores MCP prompts and unsafe command names', () => {
+    for (const input of [
+      { expansion_type: 'mcp_prompt', command_name: 'review' },
+      { expansion_type: 'slash_command', command_name: 'review secret' },
+      { expansion_type: 'slash_command', command_name: '../secret' },
+    ]) {
+      expect(normalizeClaudeCode({ hook_event_name: 'UserPromptExpansion', ...input }).kind).toBe('other');
+    }
+  });
+});
+
 // Real Claude Code payload shapes (https://code.claude.com/docs/en/hooks).
 const ccPreToolUse = {
   session_id: 'abc123',

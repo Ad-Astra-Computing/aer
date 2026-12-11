@@ -41,10 +41,13 @@ export type HookKind =
   | 'permission'
   | 'compact'
   | 'config_change'
+  | 'command_expansion'
   | 'other';
 
 export interface HookEvent {
   kind: HookKind;
+  /** Direct slash command identifier; never its arguments or expanded prompt. */
+  commandName?: string | undefined;
   tool?: string | undefined;
   argKeys?: string[] | undefined;
   ok?: boolean | undefined;
@@ -404,8 +407,18 @@ export function normalizeClaudeCode(payload: unknown, lifecycle: Lifecycle = 1):
   // ConfigChange is Claude Code only (Codex and Antigravity have no such hook
   // today; see the harness-equivalents note in session-store.ts), so it is
   // recognised only on this entry point, not in the name shared with Codex.
-  const kind = eventName === 'ConfigChange' ? 'config_change' : kindFromEventName(eventName, lifecycle);
+  const commandName = p['command_name'];
+  const directCommand = eventName === 'UserPromptExpansion'
+    && p['expansion_type'] === 'slash_command'
+    && typeof commandName === 'string'
+    && commandName.length <= 128
+    && /^[A-Za-z0-9][A-Za-z0-9:_./-]*$/.test(commandName)
+    && !commandName.includes('..');
+  const kind = directCommand ? 'command_expansion'
+    : eventName === 'ConfigChange' ? 'config_change'
+    : kindFromEventName(eventName, lifecycle);
   const event: HookEvent = { kind };
+  if (directCommand) event.commandName = commandName as string;
 
   const sessionRef = asString(p['session_id']);
   if (sessionRef !== undefined) event.sessionRef = sessionRef;

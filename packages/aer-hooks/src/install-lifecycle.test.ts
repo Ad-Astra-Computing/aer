@@ -45,6 +45,13 @@ describe.each(['claude-code', 'codex'] as const)('%s registration', (harness) =>
   });
 });
 
+it('registers direct prompt expansion only for Claude', async () => {
+  await install('claude-code', { dir });
+  await install('codex', { dir });
+  expect(aerEntries(hooksOf('claude-code')['UserPromptExpansion'])).toHaveLength(1);
+  expect(hooksOf('codex')['UserPromptExpansion']).toBeUndefined();
+});
+
 describe('the SessionEnd budget', () => {
   it('gives the Claude Code SessionEnd hook its own timeout', async () => {
     // Claude Code shares 1.5s across all SessionEnd hooks. Completion has to
