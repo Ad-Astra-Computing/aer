@@ -157,6 +157,19 @@ describe('corrupt credentials file is never silently clobbered', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it('fails closed on an unreadable existing file instead of overwriting its keys', () => {
+    const paths = credentialsPaths(env);
+    writeCredentialsFile(paths, { 'https://api.aer.run': CRED });
+    chmodSync(paths.file, 0o000);
+    try {
+      expect(() => getCredential('https://api.aer.run', env)).toThrow();
+      expect(() => setCredential('https://api.aer.run', { ...CRED, api_key: 'replacement' }, env)).toThrow();
+    } finally {
+      chmodSync(paths.file, 0o600);
+    }
+    expect(readCredentialsFile(paths)['https://api.aer.run']?.api_key).toBe(CRED.api_key);
+  });
+
   it('invalid JSON is moved aside to a timestamped .corrupt-<suffix> file and refused, not overwritten', () => {
     const paths = credentialsPaths(env);
     mkdirSync(paths.dir, { recursive: true, mode: 0o700 });

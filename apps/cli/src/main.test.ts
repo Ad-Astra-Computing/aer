@@ -343,7 +343,9 @@ describe('aer audit', () => {
 });
 
 describe('resolveEnvironmentChoice', () => {
-  const ENVS = [{ environment_id: 'laptop', session_count: 4 }, { environment_id: 'ci', session_count: 1 }];
+  const ENV_A = '11111111-1111-1111-1111-111111111111';
+  const ENV_B = '22222222-2222-2222-2222-222222222222';
+  const ENVS = [{ environment_id: ENV_A, session_count: 4 }, { environment_id: ENV_B, session_count: 1 }];
 
   it('a blank answer is blank', () => {
     expect(resolveEnvironmentChoice('', ENVS)).toEqual({ kind: 'blank' });
@@ -351,8 +353,8 @@ describe('resolveEnvironmentChoice', () => {
   });
 
   it('a valid index picks the existing environment', () => {
-    expect(resolveEnvironmentChoice('1', ENVS)).toEqual({ kind: 'existing', id: 'ci' });
-    expect(resolveEnvironmentChoice('0', ENVS)).toEqual({ kind: 'existing', id: 'laptop' });
+    expect(resolveEnvironmentChoice('1', ENVS)).toEqual({ kind: 'existing', id: ENV_B });
+    expect(resolveEnvironmentChoice('0', ENVS)).toEqual({ kind: 'existing', id: ENV_A });
   });
 
   it('an out-of-range index is invalid, not a new environment literally named "5"', () => {
@@ -360,19 +362,18 @@ describe('resolveEnvironmentChoice', () => {
     expect(choice.kind).toBe('invalid');
   });
 
-  it('a non-numeric answer is a new name', () => {
-    expect(resolveEnvironmentChoice('staging', ENVS)).toEqual({ kind: 'new', name: 'staging' });
+  it('accepts an explicitly entered UUID', () => {
+    expect(resolveEnvironmentChoice(ENV_A, ENVS)).toEqual({ kind: 'new', id: ENV_A });
   });
 
-  it('strips control characters from a name rather than rejecting it', () => {
-    const choice = resolveEnvironmentChoice('office\x07desk', ENVS);
-    expect(choice).toEqual({ kind: 'new', name: 'officedesk' });
+  it('rejects a freeform name that the session API would reject', () => {
+    const choice = resolveEnvironmentChoice('staging', ENVS);
+    expect(choice).toEqual({ kind: 'invalid', message: expect.stringContaining('UUID') });
   });
 
-  it('rejects an over-length name instead of silently truncating it into the stored id', () => {
+  it('rejects oversized input', () => {
     const choice = resolveEnvironmentChoice('x'.repeat(200), ENVS);
     expect(choice.kind).toBe('invalid');
-    if (choice.kind === 'invalid') expect(choice.message).toMatch(/too long/);
   });
 
   it('an empty environments list makes every numeric answer invalid, never a crash', () => {

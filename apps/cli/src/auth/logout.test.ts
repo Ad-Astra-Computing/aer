@@ -45,22 +45,23 @@ describe('cmdLogout', () => {
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${BASE_URL}/v1/cli/logout`);
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${CRED.api_key}`);
+    expect((init.headers as Record<string, string>)['accept-encoding']).toBe('identity');
   });
 
-  it('removes the local entry even when the API is unreachable, and says so', async () => {
+  it('retains the local key when the API is unreachable so revocation can be retried', async () => {
     setCredential(BASE_URL, CRED, env);
     const fetchImpl = vi.fn().mockRejectedValue(new Error('network down'));
     const code = await cmdLogout({ baseUrl: BASE_URL }, deps(fetchImpl));
-    expect(code).toBe(0);
-    expect(getCredential(BASE_URL, env)).toBeUndefined();
-    expect(err.join('\n')).toMatch(/unreachable|could not reach/i);
+    expect(code).toBe(1);
+    expect(getCredential(BASE_URL, env)).toEqual(CRED);
+    expect(err.join('\n')).toMatch(/retry|retained/i);
   });
 
   // CVE-2026-111497: fetch() decodes a Brotli body lazily on first read, and a
   // hostile or misconfigured base_url picks Content-Encoding regardless of
   // what was requested. logoutOne's design never lets a server response
   // escape as an uncaught exception, so a refusal must land here too.
-  it('never reads a compressed 403 response\'s body, and still exits cleanly', async () => {
+  it('never reads a compressed 403 response\'s body, and retains the key for retry', async () => {
     // readErrorCode(res) only runs on the 403 branch; a 2xx never reads the
     // body at all. readErrorCode also already swallows a JSON parse error, so
     // exit code and local-credential removal are identical whether or not the
@@ -77,8 +78,8 @@ describe('cmdLogout', () => {
     const fetchImpl = vi.fn().mockResolvedValue(res);
     const code = await cmdLogout({ baseUrl: BASE_URL }, deps(fetchImpl));
     expect(jsonCalled).toBe(false);
-    expect(code).toBe(0);
-    expect(getCredential(BASE_URL, env)).toBeUndefined();
+    expect(code).toBe(1);
+    expect(getCredential(BASE_URL, env)).toEqual(CRED);
   });
 
   it('403 not_a_cli_key: removes locally and says to revoke in Settings', async () => {
@@ -92,12 +93,12 @@ describe('cmdLogout', () => {
     expect(out.join('\n')).toMatch(/Settings/);
   });
 
-  it('an unexpected error status still removes the local entry', async () => {
+  it('an unexpected error status retains the local key and fails', async () => {
     setCredential(BASE_URL, CRED, env);
     const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 500 }));
     const code = await cmdLogout({ baseUrl: BASE_URL }, deps(fetchImpl));
-    expect(code).toBe(0);
-    expect(getCredential(BASE_URL, env)).toBeUndefined();
+    expect(code).toBe(1);
+    expect(getCredential(BASE_URL, env)).toEqual(CRED);
   });
 
   it('never prints the api key', async () => {
@@ -138,6 +139,19 @@ describe('cmdLogout', () => {
     expect(code).toBe(0);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(out.join('\n')).toMatch(/not logged in/i);
+  });
+
+  it('--all reports partial failure and retains only keys whose revocation was unconfirmed', async () => {
+    setCredential(BASE_URL, CRED, env);
+    const otherCred = { ...CRED, api_key: 'other-key' };
+    setCredential('https://other.test', otherCred, env);
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const code = await cmdLogout({ baseUrl: BASE_URL, all: true }, deps(fetchImpl));
+    expect(code).toBe(1);
+    expect(getCredential(BASE_URL, env)).toBeUndefined();
+    expect(getCredential('https://other.test', env)).toEqual(otherCred);
   });
 });
 

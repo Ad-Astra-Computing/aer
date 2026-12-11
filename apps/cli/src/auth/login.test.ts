@@ -221,16 +221,18 @@ describe('cmdLogin', () => {
   });
 
   it('P2-2: a store failure after the 201 revokes the newly minted key rather than orphaning it', async () => {
+    const blockerFile = join(root, 'not-a-directory');
+    writeFileSync(blockerFile, 'x');
     const fetchImpl = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(200, START))
+      .mockImplementationOnce(async () => {
+        deps.env = { HOME: blockerFile, XDG_CONFIG_HOME: undefined };
+        return jsonResponse(200, START);
+      })
       .mockResolvedValueOnce(jsonResponse(201, GRANT))
       .mockResolvedValueOnce(new Response(null, { status: 204 })); // revoke of the new key
     const deps = baseDeps(fetchImpl);
-    // Force the store to fail: point HOME at a path that is actually a file,
-    // so mkdirSync for the aer/ directory fails.
-    const blockerFile = join(root, 'not-a-directory');
-    writeFileSync(blockerFile, 'x');
-    deps.env = { HOME: blockerFile, XDG_CONFIG_HOME: undefined };
+    // Credential read succeeds before the grant; the changed config path
+    // makes the post-grant write fail, exercising orphan cleanup.
     const code = await cmdLogin({ baseUrlFlag: BASE_URL }, deps);
     expect(code).toBe(1);
     expect(err.join('\n')).toMatch(/revoked/i);
@@ -241,15 +243,28 @@ describe('cmdLogin', () => {
   });
 
   it('P2-2: never prints the api key even when the store fails and it must be revoked', async () => {
+    const blockerFile = join(root, 'not-a-directory-2');
+    writeFileSync(blockerFile, 'x');
     const fetchImpl = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(200, START))
+      .mockImplementationOnce(async () => {
+        deps.env = { HOME: blockerFile, XDG_CONFIG_HOME: undefined };
+        return jsonResponse(200, START);
+      })
       .mockResolvedValueOnce(jsonResponse(201, GRANT))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const deps = baseDeps(fetchImpl);
-    const blockerFile = join(root, 'not-a-directory-2');
-    writeFileSync(blockerFile, 'x');
-    deps.env = { HOME: blockerFile, XDG_CONFIG_HOME: undefined };
     await cmdLogin({ baseUrlFlag: BASE_URL }, deps);
     expect([...out, ...err].join('\n')).not.toContain(GRANT.api_key);
+  });
+
+  it('does not mint a key when existing credentials cannot be read', async () => {
+    const blockerFile = join(root, 'not-a-directory-3');
+    writeFileSync(blockerFile, 'x');
+    const fetchImpl = vi.fn();
+    const deps = baseDeps(fetchImpl);
+    deps.env = { HOME: blockerFile, XDG_CONFIG_HOME: undefined };
+    expect(await cmdLogin({ baseUrlFlag: BASE_URL }, deps)).toBe(1);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(err.join('\n')).toMatch(/credentials/i);
   });
 });

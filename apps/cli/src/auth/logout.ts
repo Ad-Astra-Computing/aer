@@ -1,8 +1,8 @@
 // `aer logout`: revoke the CLI-minted key server-side (POST /v1/cli/logout,
-// Bearer auth), then remove the local credentials-file entry regardless of
-// whether the server call succeeded. A stored key that `aer login` did not
+// Bearer auth), then remove the local entry only when revocation is confirmed.
+// A stored key that `aer login` did not
 // create (source != cli_device) comes back 403 not_a_cli_key: the local
-// entry is still removed, but the server key itself is left alone, since
+// entry is explicitly forgotten locally, but the server key itself is left alone, since
 // only the account owner can decide to revoke a key aer login never made.
 
 import { getCredential, removeCredential, listCredentialBaseUrls } from './credentials-store.js';
@@ -36,7 +36,7 @@ export async function revokeCliKey(baseUrl: string, apiKey: string, fetchImpl?: 
   try {
     const res = await f(`${trimUrl(baseUrl)}/v1/cli/logout`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${apiKey}` },
+      headers: { authorization: `Bearer ${apiKey}`, 'accept-encoding': 'identity' },
     });
     return res.ok;
   } catch {
@@ -44,11 +44,11 @@ export async function revokeCliKey(baseUrl: string, apiKey: string, fetchImpl?: 
   }
 }
 
-async function logoutOne(baseUrl: string, deps: LogoutDeps): Promise<void> {
+async function logoutOne(baseUrl: string, deps: LogoutDeps): Promise<boolean> {
   const cred = getCredential(baseUrl, deps.env);
   if (!cred) {
     deps.print(`Not logged in to ${baseUrl}.`);
-    return;
+    return true;
   }
 
   const f = deps.fetchImpl ?? fetch;
@@ -56,32 +56,29 @@ async function logoutOne(baseUrl: string, deps: LogoutDeps): Promise<void> {
   try {
     res = await f(`${trimUrl(baseUrl)}/v1/cli/logout`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${cred.api_key}` },
+      headers: { authorization: `Bearer ${cred.api_key}`, 'accept-encoding': 'identity' },
     });
-    // CVE-2026-111497: inside the same try as the fetch, so a refusal takes
-    // the same best-effort fallback as a dropped connection, never escaping
-    // logoutOne as an uncaught exception.
+    // A refusal has the same unconfirmed outcome as a dropped connection.
     await assertUncompressed(res);
   } catch {
-    removeCredential(baseUrl, deps.env);
-    deps.printErr(`Could not reach ${baseUrl}; removed the local credentials anyway.`);
-    return;
+    deps.printErr(`Could not confirm revocation at ${baseUrl}; the local key was retained. Retry \`aer logout\` when the API is available.`);
+    return false;
   }
 
   if (res.ok) {
     removeCredential(baseUrl, deps.env);
     deps.print(`Logged out of ${baseUrl}.`);
-    return;
+    return true;
   }
 
   if (res.status === 403 && (await readErrorCode(res)) === 'not_a_cli_key') {
     removeCredential(baseUrl, deps.env);
     deps.print(`That key for ${baseUrl} was not created by \`aer login\`; removed it locally. Revoke it in Settings if you no longer want it active.`);
-    return;
+    return true;
   }
 
-  removeCredential(baseUrl, deps.env);
-  deps.printErr(`Logout request to ${baseUrl} failed (HTTP ${res.status}); removed the local credentials anyway.`);
+  deps.printErr(`Logout request to ${baseUrl} failed (HTTP ${res.status}); the local key was retained. Retry \`aer logout\`.`);
+  return false;
 }
 
 export async function cmdLogout(opts: { baseUrl: string; all?: boolean }, deps: LogoutDeps): Promise<number> {
@@ -91,8 +88,11 @@ export async function cmdLogout(opts: { baseUrl: string; all?: boolean }, deps: 
       deps.print('Not logged in anywhere.');
       return 0;
     }
-    for (const url of urls) await logoutOne(url, deps);
-    return 0;
+    let allRevoked = true;
+    for (const url of urls) {
+      if (!(await logoutOne(url, deps))) allRevoked = false;
+    }
+    return allRevoked ? 0 : 1;
   }
 
   const cred = getCredential(opts.baseUrl, deps.env);
@@ -108,6 +108,5 @@ export async function cmdLogout(opts: { baseUrl: string; all?: boolean }, deps: 
     return 0;
   }
 
-  await logoutOne(opts.baseUrl, deps);
-  return 0;
+  return (await logoutOne(opts.baseUrl, deps)) ? 0 : 1;
 }
