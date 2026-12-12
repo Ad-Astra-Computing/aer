@@ -101,8 +101,11 @@ The hook needs `AER_API_KEY`, `AER_TENANT_ID`, `AER_AGENT_ID` and `AER_ENV_ID`, 
 optionally `AER_BASE_URL`, `AER_AGENT_VERSION` and `AER_PRINCIPAL_ID`. With a key,
 tenant or agent missing, the hook does nothing; with `AER_ENV_ID` missing it also
 does nothing and says so on stderr, since the API refuses to open a session without
-one. A harness does not tell its hooks its own version, so without
-`AER_AGENT_VERSION` the session's agent version is recorded as `unspecified`.
+one. For Codex, the hook reads the CLI version from the local rollout header
+when it opens a session. `AER_AGENT_VERSION` overrides that value. Other
+harnesses, or a Codex session without a readable rollout header, record
+`unspecified` unless `AER_AGENT_VERSION` is set. The rollout path and contents
+are never sent to AER.
 
 Do not export them in your shell profile. A harness passes its environment to every
 command its agent runs, so an exported key reaches all of them, and anything among

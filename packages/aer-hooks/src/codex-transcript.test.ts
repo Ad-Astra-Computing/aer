@@ -7,9 +7,11 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import type { EventSink } from '@adastracomputing/aer-emit';
 import type { HookEvent } from './normalize.js';
-import { shouldScanCodexTranscript, emitTranscriptLlmUsageForCodex } from './codex-transcript.js';
+import { shouldScanCodexTranscript, emitTranscriptLlmUsageForCodex, readCodexCliVersion } from './codex-transcript.js';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 
 function tokenUsageRecordLine(responseId: string, opts: Partial<{ turnId: string; inTok: number; outTok: number }> = {}): string {
@@ -29,6 +31,37 @@ function sessionMetaLine(provider: string): string {
     payload: { session_id: 'ses_1', originator: 'codex_exec', cli_version: '0.155.0', model_provider: provider },
   });
 }
+
+describe('Codex rollout header read', () => {
+  it('rejects a symlink to a regular file', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer-codex-header-'));
+    try {
+      const target = path.join(dir, 'target.jsonl');
+      const link = path.join(dir, 'link.jsonl');
+      fs.writeFileSync(target, JSON.stringify({ type: 'session_meta', payload: { id: 'ses_1', cli_version: '0.155.0' } }) + '\n');
+      fs.symlinkSync(target, link);
+      expect(readCodexCliVersion(link, 'ses_1')).toBeUndefined();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('cannot block the hook on a FIFO transcript path', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer-codex-fifo-'));
+    try {
+      const fifo = path.join(dir, 'rollout.jsonl');
+      const made = spawnSync('mkfifo', [fifo], { timeout: 1000 });
+      expect(made.status).toBe(0);
+      const moduleUrl = pathToFileURL(path.resolve(import.meta.dirname, '../dist/codex-transcript.js')).href;
+      const script = 'const m = await import(process.argv[1]); if (m.readCodexCliVersion(process.argv[2], "ses_1") !== undefined) process.exit(2)';
+      const child = spawnSync(process.execPath, ['--input-type=module', '-e', script, moduleUrl, fifo], { timeout: 1000 });
+      expect(child.error).toBeUndefined();
+      expect(child.status).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 function turnContextLine(turnId: string, model: string): string {
   return JSON.stringify({ type: 'turn_context', payload: { turn_id: turnId, model } });

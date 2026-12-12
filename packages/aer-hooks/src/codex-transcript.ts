@@ -20,7 +20,7 @@ import * as fs from 'node:fs';
 import type { HookEvent } from './normalize.js';
 import { tailCodexTranscript, type CodexUsageEvent } from './codex-transcript-tail.js';
 import { providerOf } from './shared/model-usage.js';
-import { extractCodexSessionMeta } from './shared/codex-usage.js';
+import { extractCodexSessionMeta, extractCodexCliVersion } from './shared/codex-usage.js';
 import { stripToIngestPayload } from './shared/ingest-allowlist.js';
 
 /** How many response ids to remember per harness session, to bound the store. */
@@ -38,24 +38,38 @@ const SESSION_META_READ_BYTES = 256 * 1024;
 // a line that is not session_meta yet, so the caller retries next scan - a
 // desirable race-tolerant default - or falls back to providerOf(model).
 // Fail-open like every other read here; stops once the caller caches a hit.
-function readSessionMetaProvider(transcriptPath: string): string | undefined {
+function readSessionMeta(transcriptPath: string): unknown {
   try {
-    const fd = fs.openSync(transcriptPath, 'r');
+    // A hook supplies this path. A FIFO opened normally can block the event
+    // loop past the hook's timer; never follow a symlink or wait for a writer.
+    const fd = fs.openSync(transcriptPath,
+      fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | (fs.constants.O_NOFOLLOW ?? 0));
     try {
-      const size = Math.min(fs.fstatSync(fd).size, SESSION_META_READ_BYTES);
+      const stat = fs.fstatSync(fd);
+      if (!stat.isFile()) return undefined;
+      const size = Math.min(stat.size, SESSION_META_READ_BYTES);
       const buf = Buffer.alloc(size);
       const bytesRead = fs.readSync(fd, buf, 0, size, 0);
       const text = buf.toString('utf8', 0, bytesRead);
       const newline = text.indexOf('\n');
       const firstLine = newline === -1 ? text : text.slice(0, newline);
       if (firstLine.trim().length === 0) return undefined;
-      return extractCodexSessionMeta(JSON.parse(firstLine))?.provider;
+      return JSON.parse(firstLine) as unknown;
     } finally {
       fs.closeSync(fd);
     }
   } catch {
     return undefined;
   }
+}
+
+function readSessionMetaProvider(transcriptPath: string): string | undefined {
+  return extractCodexSessionMeta(readSessionMeta(transcriptPath))?.provider;
+}
+
+/** Best-effort local read before opening a Codex session; the path never goes on the wire. */
+export function readCodexCliVersion(transcriptPath: string, sessionId: string): string | undefined {
+  return extractCodexCliVersion(readSessionMeta(transcriptPath), sessionId);
 }
 
 /**

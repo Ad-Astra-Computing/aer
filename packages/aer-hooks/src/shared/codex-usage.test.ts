@@ -8,7 +8,7 @@
 // These fixtures mirror that shape exactly.
 
 import { describe, it, expect } from 'vitest';
-import { extractCodexUsage, extractCodexSessionMeta } from './codex-usage.js';
+import { extractCodexUsage, extractCodexSessionMeta, extractCodexCliVersion } from './codex-usage.js';
 
 function tokenUsageRecordLine(opts: Partial<{
   responseId: string;
@@ -130,5 +130,17 @@ describe('extractCodexSessionMeta', () => {
     (line['payload'] as Record<string, unknown>)['base_instructions'] = { text: 'SECRET-SYSTEM-PROMPT' };
     const out = extractCodexSessionMeta(line);
     expect(JSON.stringify(out)).not.toContain('SECRET-SYSTEM-PROMPT');
+  });
+});
+
+describe('extractCodexCliVersion', () => {
+  it('accepts a bounded version only from session metadata', () => {
+    const header = sessionMetaLine('openai');
+    (header['payload'] as Record<string, unknown>)['id'] = 'session-1';
+    expect(extractCodexCliVersion(header, 'session-1')).toBe('0.155.0');
+    expect(extractCodexCliVersion(header, 'session-2')).toBeUndefined();
+    expect(extractCodexCliVersion({ type: 'turn_context', payload: { cli_version: '9.9.9', id: 'session-1' } }, 'session-1')).toBeUndefined();
+    expect(extractCodexCliVersion({ type: 'session_meta', payload: { cli_version: '1.2.3\nsecret', id: 'session-1' } }, 'session-1')).toBeUndefined();
+    expect(extractCodexCliVersion({ type: 'session_meta', payload: { cli_version: 'x'.repeat(65), id: 'session-1' } }, 'session-1')).toBeUndefined();
   });
 });
