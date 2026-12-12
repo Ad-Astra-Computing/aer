@@ -49,6 +49,17 @@ describe('session-store', () => {
     expect(loadState('hs-1', env, T)).toEqual(state());
   });
 
+  it('keeps only identifier-shaped persisted turn models', () => {
+    expect(saveState('hs-model', { ...state(), lastModel: 'gpt-5.1-codex' }, env)).toBe(true);
+    expect(loadState('hs-model', env, T)?.lastModel).toBe('gpt-5.1-codex');
+
+    const file = path.join(dir, 'aer-hooks', fs.readdirSync(path.join(dir, 'aer-hooks'))[0]!);
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+    stored['lastModel'] = 'secret prompt text';
+    fs.writeFileSync(file, JSON.stringify(stored));
+    expect(loadState('hs-model', env, T)?.lastModel).toBeUndefined();
+  });
+
   it('returns null for an unknown id', () => {
     expect(loadState('nope', env, T)).toBeNull();
   });

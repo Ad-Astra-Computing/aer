@@ -15,6 +15,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { SHA as SHA_RE } from './evidence.js';
+import { identifierField } from './shared/model-usage.js';
 import type { ConfigInternalSnapshot } from './config-snapshot.js';
 
 /** One event waiting for the server, already in its final shape except for the session id. */
@@ -476,7 +477,8 @@ function copyTranscript(p: Record<string, unknown>, s: SessionState): void {
   const ids = p['emittedLlmMessageIds'];
   if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) s.emittedLlmMessageIds = ids as string[];
   if (isStr(p['provider'])) s.provider = p['provider'];
-  if (isStr(p['lastModel'])) s.lastModel = p['lastModel'];
+  const lastModel = identifierField(p['lastModel']);
+  if (lastModel !== undefined) s.lastModel = lastModel;
 }
 
 function parseState(p: Record<string, unknown>): SessionState | null {
