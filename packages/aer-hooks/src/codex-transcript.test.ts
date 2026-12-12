@@ -30,6 +30,10 @@ function sessionMetaLine(provider: string): string {
   });
 }
 
+function turnContextLine(model: string): string {
+  return JSON.stringify({ type: 'turn_context', payload: { model } });
+}
+
 function collectingSink(): { sink: EventSink; seen: Array<{ type: string; payload: Record<string, unknown>; id?: string }> } {
   const seen: Array<{ type: string; payload: Record<string, unknown>; id?: string }> = [];
   return {
@@ -149,6 +153,36 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     const { sink, seen } = collectingSink();
     emitTranscriptLlmUsageForCodex(toolEndEvent(file, 'some-future-model-name'), sink, {}, 'hs-1');
     expect(seen[0]!.payload['provider']).toBe('openai');
+  });
+
+  it('attributes each response to its own turn context across a model switch', () => {
+    fs.writeFileSync(file, [
+      sessionMetaLine('openai'),
+      turnContextLine('gpt-5.1-codex'),
+      tokenUsageRecordLine('resp_1'),
+      turnContextLine('gpt-6-codex'),
+      tokenUsageRecordLine('resp_2'),
+    ].join('\n') + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsageForCodex(toolEndEvent(file, 'gpt-6-codex'), sink, {}, 'hs-1');
+    expect(seen.map((event) => event.payload['model'])).toEqual(['gpt-5.1-codex', 'gpt-6-codex']);
+  });
+
+  it('keeps the last turn model across incremental transcript scans', () => {
+    fs.writeFileSync(file, turnContextLine('gpt-5.1-codex') + '\n');
+    const first = emitTranscriptLlmUsageForCodex(toolEndEvent(file, 'gpt-6-codex'), collectingSink().sink, {}, 'hs-1');
+    fs.appendFileSync(file, tokenUsageRecordLine('resp_1') + '\n');
+    const { sink, seen } = collectingSink();
+    emitTranscriptLlmUsageForCodex(toolEndEvent(file, 'gpt-6-codex'), sink, first.state, 'hs-1');
+    expect(seen[0]!.payload['model']).toBe('gpt-5.1-codex');
+  });
+
+  it('uses a transcript turn model when the hook did not report one', () => {
+    fs.writeFileSync(file, turnContextLine('gpt-5.1-codex') + '\n' + tokenUsageRecordLine('resp_1') + '\n');
+    const { sink, seen } = collectingSink();
+    const noModel: HookEvent = { kind: 'tool_end', transcriptPath: file, sessionRef: 'hs-1', meta: { harness: 'codex' } };
+    emitTranscriptLlmUsageForCodex(noModel, sink, {}, 'hs-1');
+    expect(seen[0]!.payload['model']).toBe('gpt-5.1-codex');
   });
 
   it('reads a non-openai provider off session_meta too, not just the common case', () => {

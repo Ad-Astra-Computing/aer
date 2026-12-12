@@ -321,6 +321,7 @@ function transcriptStateOf(state: SessionState): CodexTranscriptUsageState {
   if (state.transcriptOffset !== undefined) out.transcriptOffset = state.transcriptOffset;
   if (state.emittedLlmMessageIds !== undefined) out.emittedLlmMessageIds = state.emittedLlmMessageIds;
   if (state.provider !== undefined) out.provider = state.provider;
+  if (state.lastModel !== undefined) out.lastModel = state.lastModel;
   return out;
 }
 
@@ -465,11 +466,14 @@ function buildQueuedEvents(
   // value on the next scan, since sameFile would then read true against it.
   if (codexScan.state.transcriptPath !== undefined && codexScan.state.transcriptPath !== state.transcriptPath) {
     delete state.provider;
+    delete state.lastModel;
   }
   if (codexScan.state.transcriptPath !== undefined) state.transcriptPath = codexScan.state.transcriptPath;
   if (codexScan.state.transcriptOffset !== undefined) state.transcriptOffset = codexScan.state.transcriptOffset;
   if (codexScan.state.emittedLlmMessageIds !== undefined) state.emittedLlmMessageIds = codexScan.state.emittedLlmMessageIds;
   if (codexScan.state.provider !== undefined) state.provider = codexScan.state.provider;
+  if (codexScan.state.lastModel !== undefined) state.lastModel = codexScan.state.lastModel;
+  else if (codexScan.state.transcriptPath !== undefined) delete state.lastModel;
 
   const drops = readDropCounters(storeKey, env);
   const ts = new Date(now).toISOString();

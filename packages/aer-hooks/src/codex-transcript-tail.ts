@@ -7,13 +7,14 @@
 // MAX_TRANSCRIPT_READ_BYTES, offset carried forward by the caller.
 
 import * as fs from 'node:fs';
-import { extractCodexUsage } from './shared/codex-usage.js';
+import { extractCodexTurnModel, extractCodexUsage } from './shared/codex-usage.js';
 
 /** Per-invocation read cap. A large rollout is read across several hooks. */
 export const MAX_TRANSCRIPT_READ_BYTES = 4 * 1024 * 1024;
 
 export interface CodexUsageEvent {
   responseId: string;
+  model?: string;
   turnId?: string;
   inputTokens?: number;
   outputTokens?: number;
@@ -26,6 +27,8 @@ export interface CodexTranscriptTailState {
   offset: number;
   /** Response ids already turned into an event in a prior call. */
   emittedResponseIds: string[];
+  /** Last turn_context model from the preceding scan of this file. */
+  lastModel?: string | undefined;
   /**
    * The offset may fall inside a line (a read that starts partway into the
    * file), so the first line of the window is discarded rather than parsed.
@@ -40,6 +43,8 @@ export interface CodexTranscriptTailResult {
   nextOffset: number;
   /** Whether the file was smaller than the offset (truncated or rotated). */
   reset: boolean;
+  /** Last turn_context model seen in the consumed lines. */
+  lastModel?: string | undefined;
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {
@@ -59,7 +64,7 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
     const stat = fs.statSync(state.transcriptPath);
     // A FIFO, device or directory at this path is never a transcript.
     if (!stat.isFile()) {
-      return { events: [], nextOffset: state.offset, reset: false };
+      return { events: [], nextOffset: state.offset, reset: false, lastModel: state.lastModel };
     }
     let offset = state.offset;
     let reset = false;
@@ -68,7 +73,7 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
       reset = true;
     }
     if (stat.size <= offset) {
-      return { events: [], nextOffset: offset, reset };
+      return { events: [], nextOffset: offset, reset, lastModel: reset ? undefined : state.lastModel };
     }
 
     const readLength = Math.min(stat.size - offset, MAX_TRANSCRIPT_READ_BYTES);
@@ -84,7 +89,7 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
     const lastNewline = text.lastIndexOf('\n');
     if (lastNewline === -1) {
       // No complete line in this window yet; nothing consumed.
-      return { events: [], nextOffset: offset, reset };
+      return { events: [], nextOffset: offset, reset, lastModel: reset ? undefined : state.lastModel };
     }
 
     // '\n' is a single ASCII byte and cannot occur inside a UTF-8 multi-byte
@@ -95,6 +100,7 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
 
     const alreadyEmitted = new Set(state.emittedResponseIds);
     const events: CodexUsageEvent[] = [];
+    let lastModel = reset ? undefined : state.lastModel;
 
     let first = true;
     for (const line of consumed.split('\n')) {
@@ -109,12 +115,18 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
       } catch {
         continue;
       }
+      if (isObj(entry) && entry['type'] === 'turn_context') {
+        // A new turn replaces the prior model. Invalid/missing labels clear it,
+        // so a previous turn cannot be attributed to this one by accident.
+        lastModel = extractCodexTurnModel(entry);
+      }
       const usage = extractCodexUsage(entry);
       if (!usage) continue;
       if (alreadyEmitted.has(usage.responseId)) continue;
       alreadyEmitted.add(usage.responseId);
 
       const event: CodexUsageEvent = { responseId: usage.responseId };
+      if (lastModel !== undefined) event.model = lastModel;
       if (usage.turnId !== undefined) event.turnId = usage.turnId;
       if (usage.inputTokens !== undefined) event.inputTokens = usage.inputTokens;
       if (usage.outputTokens !== undefined) event.outputTokens = usage.outputTokens;
@@ -123,8 +135,8 @@ export function tailCodexTranscript(state: CodexTranscriptTailState): CodexTrans
       events.push(event);
     }
 
-    return { events, nextOffset, reset };
+    return { events, nextOffset, reset, lastModel };
   } catch {
-    return { events: [], nextOffset: state.offset, reset: false };
+    return { events: [], nextOffset: state.offset, reset: false, lastModel: state.lastModel };
   }
 }

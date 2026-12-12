@@ -1,6 +1,6 @@
-// Read token usage off a Codex CLI rollout transcript's `token_usage_record`
-// line, never a `response_item` line (which can carry prompt/completion
-// content, tool args or tool results).
+// Read token usage off Codex `token_usage_record` lines and the active model
+// off `turn_context` lines, never a `response_item` line (which can carry
+// prompt/completion content, tool args or tool results).
 //
 // This shape is read from the openai/codex source, not a documented or
 // versioned contract (Codex's own hooks docs say the transcript format may
@@ -19,6 +19,14 @@ export interface CodexUsage {
 
 export interface CodexSessionMeta {
   provider: string;
+}
+
+/** Model active for the following response records in a Codex rollout. */
+export function extractCodexTurnModel(entry: unknown): string | undefined {
+  const e = isObj(entry) ? entry : undefined;
+  if (e?.['type'] !== 'turn_context') return undefined;
+  const payload = isObj(e['payload']) ? e['payload'] : undefined;
+  return identifierField(payload?.['model']);
 }
 
 function isObj(v: unknown): v is Record<string, unknown> {

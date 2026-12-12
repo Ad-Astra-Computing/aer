@@ -3,11 +3,10 @@
 // SessionEnd. Mirrors claude-code-transcript.ts's wiring; cli.ts picks
 // whichever of the two matches the event's harness, never both.
 //
-// Unlike Claude Code's transcript, a Codex rollout line carries no model of
-// its own (see shared/codex-usage.ts): the model comes from the triggering
-// hook event's own `meta.model`, which Codex sends on every event. No model
-// on that event means no llm.completed is emitted for this call, since
-// `model` is a required field on the wire shape, never sent as a guess.
+// Codex's token_usage_record has no model of its own, but turn_context lines
+// carry the active model. Pair each response with the most recent turn_context
+// in the scanned file; use the triggering hook's model only when that context
+// was outside the scan window. A response with neither model is not emitted.
 //
 // The provider, by contrast, IS in the rollout: session_meta's
 // payload.model_provider, written once as the file's first line. Read once
@@ -84,6 +83,8 @@ export interface CodexTranscriptUsageState {
   emittedLlmMessageIds?: string[];
   /** Read once off session_meta and cached; providerOf(model) is the fallback. */
   provider?: string;
+  /** Active model from the last consumed turn_context line. */
+  lastModel?: string;
 }
 
 export interface CodexTranscriptUsageResult {
@@ -135,7 +136,9 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
       }
     }
 
-    const result = tailCodexTranscript({ transcriptPath, offset, emittedResponseIds, startsMidLine });
+    const result = tailCodexTranscript({ transcriptPath, offset, emittedResponseIds, startsMidLine,
+      ...(sameFile && prior.lastModel !== undefined ? { lastModel: prior.lastModel } : {}),
+    });
     const events = sameFile ? result.events : result.events.slice(-FIRST_SCAN_MAX_EVENTS);
     const nextIds = [...emittedResponseIds, ...events.map((e) => e.responseId)].slice(-MAX_TRACKED_RESPONSE_IDS);
     // Cached once found; a session has one provider for its whole life, so a
@@ -147,6 +150,7 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
       state: {
         transcriptPath, transcriptOffset: result.nextOffset, emittedLlmMessageIds: nextIds,
         ...(provider !== undefined ? { provider } : {}),
+        ...(result.lastModel !== undefined ? { lastModel: result.lastModel } : {}),
       },
     };
   } catch {
@@ -156,9 +160,8 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
 
 /**
  * Emit already-scanned usage events through the sink. Never throws. `model`
- * is the triggering hook event's own `meta.model`: undefined means this call
- * emits nothing, since `model` is required on the llm.completed wire shape
- * and a Codex rollout line carries none of its own to fall back to.
+ * is the triggering hook event's fallback when a response has no adjacent
+ * turn context in the scanned window.
  */
 export function emitCodexLlmUsageEvents(
   events: CodexUsageEvent[],
@@ -167,11 +170,13 @@ export function emitCodexLlmUsageEvents(
   model: string | undefined,
   provider?: string,
 ): number {
-  if (model === undefined || events.length === 0) return 0;
+  if (events.length === 0) return 0;
   let emitted = 0;
   try {
     for (const usage of events) {
-      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, model, provider));
+      const responseModel = usage.model ?? model;
+      if (responseModel === undefined) continue;
+      const { payload } = stripToIngestPayload(toPayload(usage, sessionRef, responseModel, provider));
       const eventId = deterministicEventId(sessionRef ?? usage.responseId, usage.responseId);
       void sink.emit('llm.completed', payload, eventId);
       emitted += 1;
