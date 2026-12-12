@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { INGEST_PAYLOAD_KEYS } from './shared/ingest-allowlist.js';
 import { McpRecorder } from './recorder.js';
 
-const ALLOWLIST_SHA256 = '9e4edf3be1b1a35b6605322f0b2e4ca3768edcb4d20fef5532e716041905f1ea';
+const ALLOWLIST_SHA256 = 'bcfb55815d703dd877f57e5ca0379e2a2c07f40a14855c8e235ca11f6fca778c';
 
 interface Seen { eventType: string; payload: Record<string, unknown> }
 
