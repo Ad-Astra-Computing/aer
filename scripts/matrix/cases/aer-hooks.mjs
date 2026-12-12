@@ -18,7 +18,7 @@ const PKG = '@adastracomputing/aer-hooks';
 // Mirrors LIFECYCLE_EVENTS, CLAUDE_EVENTS and CODEX_EVENTS in install.ts.
 // ConfigChange is Claude-only; Codex does not offer that hook.
 const LIFECYCLE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStart', 'SubagentStop', 'SessionEnd', 'PermissionRequest', 'PermissionDenied'];
-const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange'];
+const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange', 'UserPromptExpansion'];
 const eventsFor = (harness) => harness === 'claude-code' ? CLAUDE_EVENTS : LIFECYCLE_EVENTS;
 const V2 = ['--harness', 'claude-code', '--lifecycle', 'v2'];
 const CODEX_V2 = ['--harness', 'codex', '--lifecycle', 'v2'];
@@ -508,6 +508,22 @@ export default function register(registry) {
     const env = hookEnv(c, home, sink.url);
     await fire(c, env, { session_id: randomUUID(), cwd: c.tmp('proj-'), hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, tool_use_id: 'o1', agent_id: 'agent-9' });
     c.assert.equal(sink.requests.length, 0, `orphan subagent reached the API: ${sink.requests.map((r) => r.path)}`);
+  });
+
+  t.case('aer-hook claude-code: direct command request is names-only, not a Skill tool call', async (c) => {
+    const home = c.home();
+    const sink = await c.sink();
+    const env = hookEnv(c, home, sink.url);
+    const sid = randomUUID();
+    const cwd = c.tmp('proj-');
+    await fire(c, env, { session_id: sid, cwd, hook_event_name: 'SessionStart', source: 'startup' });
+    await fire(c, env, { session_id: sid, cwd, hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'plugin:review', command_args: 'SECRET-COMMAND-ARGS', prompt: '/plugin:review SECRET-COMMAND-ARGS' });
+    await fire(c, env, { session_id: sid, cwd, hook_event_name: 'UserPromptExpansion', expansion_type: 'mcp_prompt', command_name: 'private-prompt' });
+    const requests = byType(sink, 'command.expansion_requested');
+    c.assert.equal(requests.length, 1, 'direct slash command request');
+    c.assert.equal(requests[0].payload.command_name, 'plugin:review', 'command name');
+    c.assert.equal(byType(sink, 'skill.invoked').length, 0, 'direct slash command is not verified as a skill');
+    c.assert.ok(!JSON.stringify(sink.requests).includes('SECRET-COMMAND-ARGS'), 'prompt or arguments crossed the wire');
   });
 
   // ── the hook: Codex ───────────────────────────────────────────────────────

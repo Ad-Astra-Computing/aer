@@ -300,6 +300,10 @@ export function emitHookEvent(
         for (const shape of event.configChangeShapes ?? []) send(shape.eventType, shape.payload);
         return sent;
       }
+      case 'command_expansion': {
+        if (event.commandName !== undefined) send('command.expansion_requested', { command_name: event.commandName });
+        return sent;
+      }
       case 'turn_start': {
         send('human.input', { kind: 'prompt' });
         return sent;

@@ -33,7 +33,7 @@ const LIFECYCLE_EVENTS = [
 // ConfigChange (record-only, Claude Code only): an unknown event key in
 // Codex's own hook config "risks the whole file" (see mergeEvent's
 // comment), so this must never reach CODEX_EVENTS.
-const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange'] as const;
+const CLAUDE_EVENTS = [...LIFECYCLE_EVENTS, 'ConfigChange', 'UserPromptExpansion'] as const;
 const CODEX_EVENTS = LIFECYCLE_EVENTS;
 /** Claude Code's own config-reload hook waits on this one: a slow AER hook
  *  would delay the agent's own settings taking effect. Distinct from
