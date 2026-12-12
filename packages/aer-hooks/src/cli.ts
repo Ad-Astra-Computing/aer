@@ -60,6 +60,7 @@ import {
 import {
   scanCodexTranscriptForLlmUsage,
   emitCodexLlmUsageEvents,
+  readCodexCliVersion,
   type CodexTranscriptUsageState,
 } from './codex-transcript.js';
 import { isInvokedDirectly } from './invoked-directly.js';
@@ -1025,6 +1026,16 @@ function completes(event: HookEvent): boolean {
   return event.kind === 'session_end';
 }
 
+function detectCodexVersionForOpen(
+  base: HttpSinkOptions,
+  event: HookEvent,
+  env: NodeJS.ProcessEnv,
+): void {
+  if (base.agentVersion !== DEFAULT_AGENT_VERSION || env['AER_AGENT_VERSION'] !== undefined
+    || event.meta?.['harness'] !== 'codex' || event.transcriptPath === undefined || event.sessionRef === undefined) return;
+  base.agentVersion = readCodexCliVersion(event.transcriptPath, event.sessionRef) ?? DEFAULT_AGENT_VERSION;
+}
+
 async function orchestrateAndEmit(
   event: HookEvent,
   base: HttpSinkOptions & { sourceType: 'harness'; collector: { name: string; version: string } },
@@ -1074,6 +1085,15 @@ async function orchestrateAndEmit(
 
   let storeKey = resolveStoreKey(ref, env, now, opts.rootSession);
   const probe = loadState(storeKey, env, now);
+
+  // A hook process runs for every event. Read the bounded rollout header only
+  // when this invocation may open a record, including a quiet-period split.
+  const { quietMs: versionQuietMs } = parseCheckpointMs(env);
+  const willSplitQuiet = versionQuietMs > 0 && !completes(event) && probe?.session !== undefined
+    && now - probe.lastActivityAt >= versionQuietMs;
+  if (!isSubagent && (probe?.session === undefined || probe.session.closeFirst === true || willSplitQuiet)) {
+    detectCodexVersionForOpen(base, event, env);
+  }
 
   // A subagent never opens a record of its own. With no lead found under the
   // resolved key, the pid-alias walk is the last resort.
@@ -1150,7 +1170,9 @@ async function orchestrateAndEmit(
     // Back after a quiet period: close the record the quiet period ended,
     // and start this event in a new one. A session end instead joins the
     // record it ends, rather than opening one to hold nothing else.
-    if (quietMs > 0 && !completes(event) && state.session !== undefined && at - state.lastActivityAt >= quietMs) {
+    // Use the invocation's start time for the split decision: version
+    // detection above uses that same snapshot before any config-file work.
+    if (quietMs > 0 && !completes(event) && state.session !== undefined && now - state.lastActivityAt >= quietMs) {
       state.session.closeFirst = true;
       if (state.complete === 'checkpoint') delete state.complete;
       startSegment(state, at, ctx.storeKey, env);
@@ -1431,8 +1453,8 @@ function resolveBase(env: NodeJS.ProcessEnv, deps: RunHookDeps, log: (m: string)
   // means the auto-node collector did watch it.
   return {
     ...resolved,
-    // Required by the API. A harness does not report its own version to
-    // its hooks, so without AER_AGENT_VERSION it is recorded as unspecified.
+    // Required by the API. AER_AGENT_VERSION may override a version detected
+    // from local harness metadata after the hook input has been normalized.
     agentVersion: resolved.agentVersion ?? DEFAULT_AGENT_VERSION,
     sourceType: 'harness' as const,
     // Declare who is recording, so a reader can tell a harness recording

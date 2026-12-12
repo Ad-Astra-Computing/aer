@@ -406,6 +406,53 @@ describe('an invocation cut off by its budget', () => {
 });
 
 describe('what the API requires to open a session', () => {
+  function codexRollout(version: unknown, sessionId: string): string {
+    const file = path.join(dir, 'codex-rollout.jsonl');
+    fs.writeFileSync(file, JSON.stringify({
+      type: 'session_meta',
+      payload: { id: sessionId, cli_version: version, model_provider: 'openai', base_instructions: 'SECRET-SYSTEM-PROMPT' },
+    }) + '\n');
+    return file;
+  }
+
+  it('reports the Codex CLI version from local rollout metadata', async () => {
+    const transcript_path = codexRollout('0.155.0', 'codex-ver');
+    await fire({ session_id: 'codex-ver', cwd: dir, transcript_path, hook_event_name: 'SessionStart' },
+      { args: ['--harness', 'codex', '--lifecycle', 'v2'] });
+    expect(api.opens()[0]!.body).toMatchObject({ agent_version: '0.155.0' });
+    expect(JSON.stringify(api.requests)).not.toContain('SECRET-SYSTEM-PROMPT');
+    expect(JSON.stringify(api.requests)).not.toContain(transcript_path);
+  });
+
+  it('keeps an explicitly configured version ahead of Codex rollout metadata', async () => {
+    await fire({ session_id: 'codex-ver-explicit', cwd: dir, transcript_path: codexRollout('0.155.0', 'codex-ver-explicit'), hook_event_name: 'SessionStart' },
+      { args: ['--harness', 'codex', '--lifecycle', 'v2'], env: env({ AER_AGENT_VERSION: 'custom-2' }) });
+    expect(api.opens()[0]!.body).toMatchObject({ agent_version: 'custom-2' });
+  });
+
+  it('does not report malformed Codex rollout versions', async () => {
+    await fire({ session_id: 'codex-ver-bad', cwd: dir, transcript_path: codexRollout('0.155.0\nsecret', 'codex-ver-bad'), hook_event_name: 'SessionStart' },
+    { args: ['--harness', 'codex', '--lifecycle', 'v2'] });
+    expect(api.opens()[0]!.body).toMatchObject({ agent_version: 'unspecified' });
+  });
+
+  it('does not use another Codex session\'s rollout version', async () => {
+    await fire({ session_id: 'codex-current', cwd: dir, transcript_path: codexRollout('0.155.0', 'codex-other'), hook_event_name: 'SessionStart' },
+      { args: ['--harness', 'codex', '--lifecycle', 'v2'] });
+    expect(api.opens()[0]!.body).toMatchObject({ agent_version: 'unspecified' });
+  });
+
+  it('keeps the detected version when a quiet period opens a new record', async () => {
+    const transcript_path = codexRollout('0.155.0', 'codex-quiet-version');
+    const lead = { session_id: 'codex-quiet-version', cwd: dir, transcript_path };
+    const args = ['--harness', 'codex', '--lifecycle', 'v2'];
+    const start = Date.parse('2026-12-12T10:00:00Z');
+    await fire({ ...lead, hook_event_name: 'SessionStart' }, { args, now: start });
+    await fire({ ...lead, hook_event_name: 'UserPromptSubmit' }, { args, now: start + 61 * 60_000 });
+    expect(api.opens()).toHaveLength(2);
+    expect(api.opens().map((open) => open.body['agent_version'])).toEqual(['0.155.0', '0.155.0']);
+  });
+
   it('sends an agent version even when AER_AGENT_VERSION is unset', async () => {
     await fire({ session_id: 'cc-ver', cwd: dir, hook_event_name: 'SessionStart' });
     expect(api.sessions.size).toBe(1);

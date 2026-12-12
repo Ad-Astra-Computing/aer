@@ -21,6 +21,18 @@ export interface CodexSessionMeta {
   provider: string;
 }
 
+const CLI_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:[-+][0-9A-Za-z.-]+)?$/;
+
+/** The CLI's own version, from the rollout header; never its instructions. */
+export function extractCodexCliVersion(entry: unknown, sessionId: string): string | undefined {
+  const e = isObj(entry) ? entry : undefined;
+  if (!e || e['type'] !== 'session_meta') return undefined;
+  const payload = isObj(e['payload']) ? e['payload'] : undefined;
+  if (payload?.['id'] !== sessionId) return undefined;
+  const version = payload?.['cli_version'];
+  return typeof version === 'string' && version.length <= 64 && CLI_VERSION.test(version) ? version : undefined;
+}
+
 function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
