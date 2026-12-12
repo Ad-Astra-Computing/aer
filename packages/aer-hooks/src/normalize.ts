@@ -41,10 +41,13 @@ export type HookKind =
   | 'permission'
   | 'compact'
   | 'config_change'
+  | 'command_expansion'
   | 'other';
 
 export interface HookEvent {
   kind: HookKind;
+  /** A validated direct slash command name; prompt and arguments stay local. */
+  commandName?: string | undefined;
   tool?: string | undefined;
   argKeys?: string[] | undefined;
   ok?: boolean | undefined;
@@ -228,6 +231,13 @@ export function identifier(v: unknown, maxLength = 128): string | undefined {
   return /^[A-Za-z0-9][A-Za-z0-9._:/[\]-]*$/.test(s) ? s : undefined;
 }
 
+/** Mirror the API's command.expansion_requested name gate before the wire. */
+function safeCommandName(v: unknown): string | undefined {
+  const s = asString(v);
+  return s !== undefined && s.length <= 128
+    && /^[A-Za-z0-9][A-Za-z0-9:_./-]*$/.test(s) && !s.includes('..') ? s : undefined;
+}
+
 /** Redaction-safe: the sorted key names of a tool-input/arguments object, never values. */
 export function keysOf(v: unknown): string[] | undefined {
   const rec = asRecord(v);
@@ -404,8 +414,12 @@ export function normalizeClaudeCode(payload: unknown, lifecycle: Lifecycle = 1):
   // ConfigChange is Claude Code only (Codex and Antigravity have no such hook
   // today; see the harness-equivalents note in session-store.ts), so it is
   // recognised only on this entry point, not in the name shared with Codex.
-  const kind = eventName === 'ConfigChange' ? 'config_change' : kindFromEventName(eventName, lifecycle);
+  const commandName = eventName === 'UserPromptExpansion' && p['expansion_type'] === 'slash_command'
+    ? safeCommandName(p['command_name']) : undefined;
+  const kind = eventName === 'ConfigChange' ? 'config_change'
+    : commandName !== undefined ? 'command_expansion' : kindFromEventName(eventName, lifecycle);
   const event: HookEvent = { kind };
+  if (commandName !== undefined) event.commandName = commandName;
 
   const sessionRef = asString(p['session_id']);
   if (sessionRef !== undefined) event.sessionRef = sessionRef;

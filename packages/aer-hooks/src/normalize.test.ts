@@ -72,6 +72,15 @@ const codexPostToolUse = {
 };
 
 describe('normalizeClaudeCode', () => {
+  it('captures only a safe direct slash command name, never its prompt or arguments', () => {
+    const e = normalizeClaudeCode({ session_id: 's', hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'plugin:review', command_args: 'SECRET', prompt: '/plugin:review SECRET' });
+    expect(e.kind).toBe('command_expansion');
+    expect(e.commandName).toBe('plugin:review');
+    expect(JSON.stringify(e)).not.toContain('SECRET');
+    expect(normalizeClaudeCode({ hook_event_name: 'UserPromptExpansion', expansion_type: 'mcp_prompt', command_name: 'plugin:review' }).kind).toBe('other');
+    expect(normalizeClaudeCode({ hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'review\nSECRET' }).kind).toBe('other');
+    expect(normalizeClaudeCode({ hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: '../private' }).kind).toBe('other');
+  });
   it('maps PreToolUse to tool_start with tool + arg keys', () => {
     const e = normalizeClaudeCode(ccPreToolUse);
     expect(e.kind).toBe('tool_start');

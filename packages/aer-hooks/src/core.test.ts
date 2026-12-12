@@ -23,6 +23,13 @@ function fakeSink(): { sink: EventSink; events: Captured[] } {
 }
 
 describe('emitHookEvent mapping', () => {
+  it('records a direct slash command as a request, separately from Skill tool calls', () => {
+    const { sink, events } = fakeSink();
+    emitHookEvent(normalize({ hook_event_name: 'UserPromptExpansion', expansion_type: 'slash_command', command_name: 'review', prompt: '/review SECRET', command_args: 'SECRET' }, 'claude-code', {}), sink, { env: {} });
+    expect(events.map((e) => e.eventType)).toEqual(['command.expansion_requested']);
+    expect(events[0]!.payload).toMatchObject({ command_name: 'review', harness: 'claude-code' });
+    expect(JSON.stringify(events)).not.toContain('SECRET');
+  });
   it('tool_start -> tool.started with tool + arg_keys', () => {
     const { sink, events } = fakeSink();
     const e: HookEvent = { kind: 'tool_start', tool: 'Bash', argKeys: ['command'], sessionRef: 's1' };
