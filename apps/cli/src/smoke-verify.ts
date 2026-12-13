@@ -4,7 +4,7 @@
 // workload ran; a collector with no key, a wrong base URL or a refused session
 // open all exit 0 too.
 
-import { assertUncompressed } from './http-guard.js';
+import { assertUncompressed, identityFetch } from './http-guard.js';
 
 /**
  * The API key the Node collector reads: AER_API_KEY, then AER_TENANT_API_KEY.
@@ -28,7 +28,7 @@ interface SessionRow {
 }
 
 async function listRows(opts: SessionListOpts): Promise<SessionRow[]> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const q = new URLSearchParams();
   if (opts.agentId) q.set('agent_id', opts.agentId);
   q.set('limit', '50');

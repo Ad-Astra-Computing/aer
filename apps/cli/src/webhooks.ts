@@ -1,4 +1,4 @@
-import { assertUncompressed } from './http-guard.js';
+import { assertUncompressed, identityFetch } from './http-guard.js';
 
 export interface WebhookCmdOptions {
   baseUrl: string;
@@ -11,7 +11,7 @@ function authHeaders(apiKey: string): Record<string, string> {
 }
 
 export async function listWebhooks(opts: WebhookCmdOptions): Promise<unknown> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/webhooks`, {
     headers: authHeaders(opts.apiKey),
   });
@@ -23,7 +23,7 @@ export async function listWebhooks(opts: WebhookCmdOptions): Promise<unknown> {
 export async function createWebhook(
   opts: WebhookCmdOptions & { url: string; description?: string; eventTypes?: string[] },
 ): Promise<unknown> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/webhooks`, {
     method: 'POST',
     headers: { ...authHeaders(opts.apiKey), 'content-type': 'application/json' },
@@ -39,7 +39,7 @@ export async function createWebhook(
 }
 
 export async function rotateWebhookSecret(opts: WebhookCmdOptions & { webhookId: string }): Promise<unknown> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/webhooks/${encodeURIComponent(opts.webhookId)}/rotate-secret`, {
     method: 'POST',
     headers: authHeaders(opts.apiKey),
@@ -50,7 +50,7 @@ export async function rotateWebhookSecret(opts: WebhookCmdOptions & { webhookId:
 }
 
 export async function testWebhook(opts: WebhookCmdOptions & { webhookId: string }): Promise<unknown> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/webhooks/${encodeURIComponent(opts.webhookId)}/test`, {
     method: 'POST',
     headers: authHeaders(opts.apiKey),
@@ -61,7 +61,7 @@ export async function testWebhook(opts: WebhookCmdOptions & { webhookId: string 
 }
 
 export async function deleteWebhook(opts: WebhookCmdOptions & { webhookId: string }): Promise<void> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/webhooks/${encodeURIComponent(opts.webhookId)}`, {
     method: 'DELETE',
     headers: authHeaders(opts.apiKey),
@@ -71,7 +71,7 @@ export async function deleteWebhook(opts: WebhookCmdOptions & { webhookId: strin
 }
 
 export async function listDeliveries(opts: WebhookCmdOptions & { webhookId: string; limit?: number }): Promise<unknown> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const q = opts.limit ? `?limit=${opts.limit}` : '';
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/webhooks/${encodeURIComponent(opts.webhookId)}/deliveries${q}`, {
     headers: authHeaders(opts.apiKey),

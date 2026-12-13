@@ -3,7 +3,7 @@
 // this only adds the headers, client-side rate limiting and error mapping.
 
 import { sanitizeForTerminal } from '../cli-error.js';
-import { assertUncompressed } from '../http-guard.js';
+import { assertUncompressed, identityFetch } from '../http-guard.js';
 
 export interface McpClientOptions {
   baseUrl: string;
@@ -104,7 +104,7 @@ export class McpApiClient {
 
   constructor(private readonly opts: McpClientOptions) {
     this.bucket = new TokenBucket(opts.maxRpm ?? 60, opts.now);
-    this.f = opts.fetchImpl ?? fetch;
+    this.f = identityFetch(opts.fetchImpl ?? fetch);
     this.base = opts.baseUrl.replace(/\/$/, '');
   }
 

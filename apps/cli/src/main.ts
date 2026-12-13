@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
 import { planInit, applyInit, runDoctor, type FsLike, type InitOptions } from './init.js';
-import { assertUncompressed } from './http-guard.js';
+import { fetchUncompressed } from './http-guard.js';
 import { cmdLogin } from './auth/login.js';
 import { cmdLogout } from './auth/logout.js';
 import { cmdWhoami } from './auth/whoami.js';
@@ -816,7 +816,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     const encodedAerId = encodeURIComponent(aerId);
     // Validate the AER exists (probe metadata endpoint or canonical bundle).
     // canonical is public, so no auth needed.
-    const probe = await fetch(`${baseUrl}/v1/aers/${encodedAerId}/canonical`, { method: 'HEAD' });
+    const probe = await fetchUncompressed(fetch, `${baseUrl}/v1/aers/${encodedAerId}/canonical`, { method: 'HEAD' });
     if (probe.status === 404) {
       console.error(`AER not found: ${aerId}`);
       process.exit(2);
@@ -839,8 +839,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     const aerId = sub;
     if (!aerId || !baseUrl) usage();
     const outPath = readFlag(rest, '-o') ?? readFlag(rest, '--out') ?? `${aerId}.json`;
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/aers/${encodeURIComponent(aerId)}/bundle`);
-    await assertUncompressed(res);
+    const res = await fetchUncompressed(fetch, `${baseUrl.replace(/\/$/, '')}/v1/aers/${encodeURIComponent(aerId)}/bundle`);
     if (!res.ok) {
       console.error(`Failed: ${res.status} ${sanitizeForTerminal(await res.text())}`);
       process.exit(1);

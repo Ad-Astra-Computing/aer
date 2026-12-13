@@ -16,6 +16,7 @@ function fakeServer(routes: Record<string, { status: number; json?: unknown }>):
     return {
       ok: route.status >= 200 && route.status < 300,
       status: route.status,
+      headers: new Headers(),
       json: async () => route.json ?? {},
     } as Response;
   }) as unknown as typeof fetch;
@@ -98,7 +99,7 @@ describe('HttpSentinelLocalApiClient.disable / eraseObservations', () => {
     let capturedBody: unknown;
     const fetchFn = (async (_url: string | URL, init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body));
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as Response;
     }) as unknown as typeof fetch;
     const client = new HttpSentinelLocalApiClient({ baseUrl: 'https://api.aer.run', apiKey: 'k', fetchFn });
     await client.eraseObservations('s1', 'claim-123');
@@ -141,7 +142,7 @@ describe('HttpSentinelLocalApiClient.push', () => {
     let capturedBody: unknown;
     const fetchFn = (async (_url: string | URL, init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body));
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
+      return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as Response;
     }) as unknown as typeof fetch;
     const client = new HttpSentinelLocalApiClient({ baseUrl: 'https://api.aer.run', apiKey: 'k', fetchFn });
     await client.push('s1', 'push-token', []);
@@ -218,5 +219,41 @@ describe('fetchTenantName', () => {
     await expect(fetchTenantName({ baseUrl: 'https://api.aer.run', apiKey: 'k', fetchFn })).rejects.toThrow(
       SentinelLocalApiError,
     );
+  });
+});
+
+describe('Sentinel Local response compression', () => {
+  it('requests identity when registering and refuses a compressed success body', async () => {
+    let bodyRead = false;
+    const fetchFn = (async (_url: string | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('accept-encoding')).toBe('identity');
+      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer k');
+      const res = new Response(new Uint8Array([1, 2, 3]), { status: 201, headers: { 'content-encoding': 'br' } });
+      res.json = async () => { bodyRead = true; return {}; };
+      return res;
+    }) as typeof fetch;
+    const client = new HttpSentinelLocalApiClient({ baseUrl: 'https://api.aer.run', apiKey: 'k', fetchFn });
+    await expect(client.register({ device_id: 'd1', consent_version: 'v1', source_platform: 'linux' })).rejects.toThrow(/CVE-2026-111497/);
+    expect(bodyRead).toBe(false);
+  });
+
+  it('refuses a compressed registration error without reading its remedy text', async () => {
+    let bodyRead = false;
+    const fetchFn = (async () => {
+      const res = new Response(new Uint8Array([1, 2, 3]), { status: 409, headers: { 'content-encoding': 'br' } });
+      res.json = async () => { bodyRead = true; return {}; };
+      return res;
+    }) as typeof fetch;
+    const client = new HttpSentinelLocalApiClient({ baseUrl: 'https://api.aer.run', apiKey: 'k', fetchFn });
+    await expect(client.register({ device_id: 'd1', consent_version: 'v1', source_platform: 'linux' })).rejects.toThrow(/CVE-2026-111497/);
+    expect(bodyRead).toBe(false);
+  });
+
+  it('requests identity for tenant lookup and refuses a compressed name', async () => {
+    const fetchFn = (async (_url: string | URL, init?: RequestInit) => {
+      expect(new Headers(init?.headers).get('accept-encoding')).toBe('identity');
+      return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-encoding': 'br' } });
+    }) as typeof fetch;
+    await expect(fetchTenantName({ baseUrl: 'https://api.aer.run', apiKey: 'k', fetchFn })).rejects.toThrow(/CVE-2026-111497/);
   });
 });

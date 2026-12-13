@@ -14,6 +14,7 @@ const KEY = 'tenant-test-key';
 
 let lastBody: unknown = null;
 let lastAuth: string | null = null;
+let lastAcceptEncoding: string | null = null;
 
 const server = setupServer(
   http.get(`${BASE}/v1/agents`, ({ request }) => {
@@ -26,6 +27,7 @@ const server = setupServer(
     return HttpResponse.json({ agent_id: 'a-new' }, { status: 201 });
   }),
   http.get(`${BASE}/v1/sessions`, ({ request }) => {
+    lastAcceptEncoding = request.headers.get('accept-encoding');
     const url = new URL(request.url);
     return HttpResponse.json({
       _query: Object.fromEntries(url.searchParams.entries()),
@@ -82,6 +84,10 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
 
 describe('CLI tenant-ops', () => {
+  it('asks for an uncompressed session list while keeping response validation', async () => {
+    await listSessions({ baseUrl: BASE, apiKey: KEY, limit: 1 });
+    expect(lastAcceptEncoding).toBe('identity');
+  });
   it('listAgents passes bearer + parses response', async () => {
     const r = await listAgents({ baseUrl: BASE, apiKey: KEY }) as { agents: unknown[] };
     expect(lastAuth).toBe(`Bearer ${KEY}`);

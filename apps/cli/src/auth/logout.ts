@@ -6,7 +6,7 @@
 // only the account owner can decide to revoke a key aer login never made.
 
 import { getCredential, removeCredential, listCredentialBaseUrls } from './credentials-store.js';
-import { assertUncompressed } from '../http-guard.js';
+import { assertUncompressed, identityFetch } from '../http-guard.js';
 
 export interface LogoutDeps {
   env: Record<string, string | undefined>;
@@ -32,7 +32,7 @@ async function readErrorCode(res: Response): Promise<string | undefined> {
  * this for cleanup (login re-run, an orphaned mint) only needs to know
  * whether it worked, not why it did not. */
 export async function revokeCliKey(baseUrl: string, apiKey: string, fetchImpl?: typeof fetch): Promise<boolean> {
-  const f = fetchImpl ?? fetch;
+  const f = identityFetch(fetchImpl ?? fetch);
   try {
     const res = await f(`${trimUrl(baseUrl)}/v1/cli/logout`, {
       method: 'POST',
@@ -51,7 +51,7 @@ async function logoutOne(baseUrl: string, deps: LogoutDeps): Promise<void> {
     return;
   }
 
-  const f = deps.fetchImpl ?? fetch;
+  const f = identityFetch(deps.fetchImpl ?? fetch);
   let res: Response;
   try {
     res = await f(`${trimUrl(baseUrl)}/v1/cli/logout`, {

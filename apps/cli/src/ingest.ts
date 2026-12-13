@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
-import { assertUncompressed } from './http-guard.js';
+import { assertUncompressed, identityFetch } from './http-guard.js';
 
 export interface IngestOptions {
   stream: Readable;
@@ -39,7 +39,7 @@ interface ServerBatchIssue {
 export async function ingestJsonlStream(opts: IngestOptions): Promise<IngestSummary> {
   const baseUrl = opts.baseUrl.replace(/\/$/, '');
   const batchSize = opts.batchSize ?? 500;
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = identityFetch(opts.fetchImpl ?? fetch);
 
   const summary: IngestSummary = { accepted: 0, rejected: 0, parseErrors: 0, batches: 0 };
   const errorSamples: IngestErrorSample[] = [];

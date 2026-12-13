@@ -4,7 +4,7 @@
 // prefilled, so only the plain `verification_uri` is shown or opened.
 
 import { sanitizeForTerminal } from '../cli-error.js';
-import { assertUncompressed } from '../http-guard.js';
+import { assertUncompressed, identityFetch } from '../http-guard.js';
 
 export interface DeviceStartResponse {
   device_code: string;
@@ -166,7 +166,7 @@ function parseGrant(body: Record<string, unknown>): DeviceLoginResult {
 }
 
 export async function startDeviceLogin(opts: DeviceLoginOptions): Promise<DeviceStartResponse> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${trimUrl(opts.baseUrl)}/v1/cli/device`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -196,7 +196,7 @@ export async function pollForToken(
   start: DeviceStartResponse,
   opts: DeviceLoginOptions,
 ): Promise<DeviceLoginResult> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const now = opts.now ?? Date.now;
   const sleep = opts.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   const base = trimUrl(opts.baseUrl);
