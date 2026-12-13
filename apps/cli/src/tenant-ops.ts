@@ -3,7 +3,7 @@
  * apiKey + an optional fetch override (msw-friendly).
  */
 
-import { assertUncompressed } from './http-guard.js';
+import { assertUncompressed, identityFetch } from './http-guard.js';
 
 export interface TenantOpts {
   baseUrl: string;
@@ -16,7 +16,7 @@ function authHeaders(apiKey: string): Record<string, string> {
 }
 
 function authedFetch(opts: TenantOpts) {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const base = opts.baseUrl.replace(/\/$/, '');
   return async (path: string, init?: RequestInit): Promise<unknown> => {
     const res = await f(`${base}${path}`, {
@@ -109,7 +109,7 @@ export async function retrainBaseline(opts: TenantOpts & {
   lastN?: number;
   sessionIds?: string[];
 }): Promise<unknown> {
-  const f = opts.fetchImpl ?? fetch;
+  const f = identityFetch(opts.fetchImpl ?? fetch);
   const res = await f(`${opts.baseUrl.replace(/\/$/, '')}/v1/agents/${encodeURIComponent(opts.agentId)}/baseline/retrain`, {
     method: 'POST',
     headers: { ...authHeaders(opts.apiKey), 'content-type': 'application/json' },

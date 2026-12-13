@@ -161,8 +161,8 @@ describe('runLiveChecks', () => {
   it('fails the usage cap check on a network error', async () => {
     const fetchFn = (async (url: string | URL) => {
       const u = String(url);
-      if (u.endsWith('/readyz')) return { ok: true, status: 200, json: async () => ({}) } as Response;
-      if (u.endsWith('/v1/agents')) return { ok: true, status: 200, json: async () => ({ agents: [] }) } as Response;
+      if (u.endsWith('/readyz')) return { ok: true, status: 200, headers: new Headers(), json: async () => ({}) } as Response;
+      if (u.endsWith('/v1/agents')) return { ok: true, status: 200, headers: new Headers(), json: async () => ({ agents: [] }) } as Response;
       throw new Error('ECONNRESET');
     }) as unknown as typeof fetch;
     const r = await runLiveChecks({ baseUrl: 'https://api.test', apiKey: 'k', fetchFn });

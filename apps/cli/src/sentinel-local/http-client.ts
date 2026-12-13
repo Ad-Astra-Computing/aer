@@ -7,6 +7,7 @@
 
 import type { ObservationRow } from './types.js';
 import { CLI_VERSION } from '../version.generated.js';
+import { identityFetch } from '../http-guard.js';
 
 export interface RegisterRequest {
   device_id: string;
@@ -121,7 +122,7 @@ export class HttpSentinelLocalApiClient implements SentinelLocalApiClient {
   constructor(opts: HttpClientOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, '');
     this.apiKey = opts.apiKey;
-    this.fetchFn = opts.fetchFn ?? fetch;
+    this.fetchFn = identityFetch(opts.fetchFn ?? fetch);
     this.timeoutMs = opts.timeoutMs ?? 15_000;
   }
 
@@ -212,7 +213,7 @@ export async function fetchTenantName(opts: {
   timeoutMs?: number;
 }): Promise<string> {
   const baseUrl = opts.baseUrl.replace(/\/+$/, '');
-  const fetchFn = opts.fetchFn ?? fetch;
+  const fetchFn = identityFetch(opts.fetchFn ?? fetch);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 15_000);
   try {

@@ -1,6 +1,6 @@
 import type { DoctorCheck, DoctorReport } from './init.js';
 import { sanitizeForTerminal } from './cli-error.js';
-import { assertUncompressed } from './http-guard.js';
+import { assertUncompressed, identityFetch } from './http-guard.js';
 
 // Live connectivity + auth checks for `aer doctor`. Package-independent: pure
 // HTTP, no @adastracomputing/aer-auto-node import. Verifies the API is reachable and the
@@ -21,7 +21,7 @@ function trimUrl(u: string): string {
 
 export async function runLiveChecks(input: LiveDoctorInput): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
-  const fetchFn = input.fetchFn ?? fetch;
+  const fetchFn = identityFetch(input.fetchFn ?? fetch);
 
   // 1. Base URL configured.
   const baseUrl = input.baseUrl ? trimUrl(input.baseUrl) : '';

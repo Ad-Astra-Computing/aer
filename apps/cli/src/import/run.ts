@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { claudeCodeTranscriptToEvents, type TranscriptCtx } from './claude-code.js';
-import { assertUncompressed } from '../http-guard.js';
+import { assertUncompressed, identityFetch } from '../http-guard.js';
 
 // H4 - end-to-end Claude Code transcript import. Reads a session JSONL transcript,
 // creates an AER session, maps entries to bodies-off events on the CLIENT, POSTs
@@ -42,7 +42,7 @@ const DEFAULT_MAX_ENTRIES = 1_000_000;
 
 export async function runClaudeCodeImport(opts: ImportRunOptions): Promise<ImportRunSummary> {
   const baseUrl = opts.baseUrl.replace(/\/$/, '');
-  const fetchImpl = opts.fetchImpl ?? fetch;
+  const fetchImpl = identityFetch(opts.fetchImpl ?? fetch);
   const maxEntries = opts.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const batchSize = opts.batchSize ?? 500;
   const nowIso = (opts.now ?? (() => new Date()))().toISOString();
@@ -118,9 +118,9 @@ export async function runClaudeCodeImport(opts: ImportRunOptions): Promise<Impor
 
   // 5. Complete the session → generates the signed AER.
   let aerId: string | undefined;
-  const completeRes = await fetchImpl(`${baseUrl}/v1/sessions/${sessionId}/complete`, {
+  const completeRes = await (opts.fetchImpl ?? fetch)(`${baseUrl}/v1/sessions/${sessionId}/complete`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'accept-encoding': 'identity' },
     body: '{}',
   });
   if (completeRes.status === 200 || completeRes.status === 201) {

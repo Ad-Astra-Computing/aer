@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { getCredential } from './credentials-store.js';
 import { resolveBaseUrl } from './resolve.js';
 import { sanitizeForTerminal } from '../cli-error.js';
-import { assertUncompressed } from '../http-guard.js';
+import { assertUncompressed, identityFetch } from '../http-guard.js';
 
 export interface LinkOptions {
   agentId?: string | undefined;
@@ -130,7 +130,7 @@ export async function cmdLink(opts: LinkOptions, deps: LinkDeps): Promise<number
     return 1;
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = identityFetch(deps.fetchImpl ?? fetch);
 
   // Resolved before the agent (which --create-agent can mutate server state
   // for), so an aborted or rejected env prompt never leaves an orphan agent
