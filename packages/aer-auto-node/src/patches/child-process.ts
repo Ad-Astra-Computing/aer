@@ -217,9 +217,22 @@ function extractShellString(first: string): ExecMeta {
 
 function safeExtract(kind: CmdKind, args: unknown[]): ExecMeta {
   try {
+    if (kind === 'fork') {
+      // fork(modulePath, args?, options?) runs the Node executable. The first
+      // argument is a module path, not argv[0]; training its basename as a
+      // process would turn filenames into false executable names.
+      const options = Array.isArray(args[1]) ? args[2] : args[1];
+      const configuredExecPath = typeof options === 'object' && options !== null
+        ? (options as { execPath?: unknown }).execPath
+        : undefined;
+      const execPath = configuredExecPath === undefined ? process.execPath : configuredExecPath;
+      const childArgs = Array.isArray(args[1]) ? args[1].length : 0;
+      const redacted = redactArgs(Array.from({ length: childArgs + 1 }, () => ''));
+      return execMeta(typeof execPath === 'string' ? safeProgramName(execPath) : null, redacted);
+    }
     const first = typeof args[0] === 'string' ? (args[0] as string) : String(args[0]);
     if (kind === 'exec') return extractShellString(first);
-    // spawn / execFile / fork normally pass an argv array in args[1]. A named
+    // spawn / execFile normally pass an argv array in args[1]. A named
     // import of `exec` (`import { exec } from 'node:child_process'`) binds
     // directly to the pre-patch function, so it never goes through our own
     // exec wrapper - but Node's exec() still calls the shared, patched

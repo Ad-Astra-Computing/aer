@@ -1,5 +1,9 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import cp from 'node:child_process';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ChildProcess } from 'node:child_process';
 import { installChildProcessPatch } from './child-process.js';
 import type { CollectorEvent } from '../session.js';
@@ -15,6 +19,53 @@ function withCapture() {
 }
 
 describe('installChildProcessPatch', () => {
+  it('reports the Node executable for fork, never its module argument', async () => {
+    const { capture, events } = withCapture();
+    const uninstall = installChildProcessPatch(capture);
+    const modulePath = fileURLToPath(new URL('./fixtures/fork-child.mjs', import.meta.url));
+
+    try {
+      for (const args of [undefined, ['private-argument']]) {
+        await new Promise<void>((resolve, reject) => {
+          const child = args === undefined ? cp.fork(modulePath) : cp.fork(modulePath, args);
+          child.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`fork exited ${code}`)));
+          child.on('error', reject);
+        });
+      }
+      const execs = events.filter((event) => event.event_type === 'process.exec');
+      expect(execs).toHaveLength(2);
+      for (const event of execs) {
+        expect(event.payload['command']).toBe('node');
+        expect(JSON.stringify(event.payload)).not.toContain('fork-child.mjs');
+        expect(JSON.stringify(event.payload)).not.toContain('private-argument');
+      }
+    } finally {
+      uninstall();
+    }
+  });
+
+  it('reports a fork execPath override as the executable, not the module', async () => {
+    const { capture, events } = withCapture();
+    const uninstall = installChildProcessPatch(capture);
+    const directory = await mkdtemp(join(tmpdir(), 'aer-fork-'));
+    const customNode = join(directory, 'custom-node');
+    const modulePath = fileURLToPath(new URL('./fixtures/fork-child.mjs', import.meta.url));
+    try {
+      await symlink(process.execPath, customNode);
+      await new Promise<void>((resolve, reject) => {
+        const child = cp.fork(modulePath, { execPath: customNode });
+        child.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`fork exited ${code}`)));
+        child.on('error', reject);
+      });
+      const [event] = events.filter((item) => item.event_type === 'process.exec');
+      expect(event?.payload['command']).toBe('custom-node');
+      expect(JSON.stringify(event?.payload)).not.toContain('fork-child.mjs');
+    } finally {
+      uninstall();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it('emits process.exec (basename + redacted args) and process.exit for spawn', async () => {
     const { capture, events } = withCapture();
     const uninstall = installChildProcessPatch(capture);
