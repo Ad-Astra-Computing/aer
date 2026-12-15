@@ -168,7 +168,7 @@ describe('installChildProcessPatch against the built dist', () => {
     uninstall();
   });
 
-  it('default-import cp.fork: command is the basename only, secret never leaks', async () => {
+  it('default-import cp.fork: command is the executable, not the module, and secret never leaks', async () => {
     const { capture, events } = withCapture();
     const uninstall = installChildProcessPatch(capture);
 
@@ -180,7 +180,8 @@ describe('installChildProcessPatch against the built dist', () => {
 
     const execEvents = events.filter((e) => e.event_type === 'process.exec');
     expect(execEvents).toHaveLength(1);
-    expect(execEvents[0]?.payload['command']).toBe(path.basename(FORK_CHILD));
+    expect(execEvents[0]?.payload['command']).toBe(path.basename(NODE));
+    expect(JSON.stringify(execEvents[0]?.payload)).not.toContain(path.basename(FORK_CHILD));
     assertNoSecretLeak(events);
     uninstall();
   });
