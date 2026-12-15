@@ -54,6 +54,10 @@ export interface SessionState {
   transcriptPath?: string;
   transcriptOffset?: number;
   emittedLlmMessageIds?: string[];
+  /** Local-only Claude transcript path for a bounded version-field read. */
+  versionTranscriptPath?: string;
+  /** The AER session ID whose harness version PUT was accepted or terminally refused. */
+  harnessVersionSentFor?: string;
   /** Codex only: read once off session_meta and cached, never re-derived from the model name once set. */
   provider?: string;
   /** Last Codex turn context read from the rollout, for a scan split across hooks. */
@@ -470,6 +474,8 @@ function fromLegacy(p: Record<string, unknown>): SessionState | null {
 }
 
 function copyTranscript(p: Record<string, unknown>, s: SessionState): void {
+  if (isStr(p['versionTranscriptPath']) && p['versionTranscriptPath'].length <= 4096) s.versionTranscriptPath = p['versionTranscriptPath'];
+  if (isStr(p['harnessVersionSentFor']) && p['harnessVersionSentFor'].length <= 256) s.harnessVersionSentFor = p['harnessVersionSentFor'];
   if (isStr(p['transcriptPath'])) {
     s.transcriptPath = p['transcriptPath'];
     s.transcriptOffset = isInt(p['transcriptOffset']) ? p['transcriptOffset'] : 0;

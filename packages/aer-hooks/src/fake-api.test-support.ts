@@ -11,6 +11,7 @@ export interface FakeSession {
   tokens: Set<string>;
   events: Array<{ event_id: string; event_type: string; payload: Record<string, unknown> }>;
   openBody: Record<string, unknown>;
+  harnessVersion?: string;
 }
 
 export interface Fault {
@@ -75,6 +76,21 @@ export class FakeApi {
     }
 
     if (method === 'POST' && path === '/v1/sessions') return this.open(body as Record<string, unknown>);
+    const version = /^\/v1\/sessions\/([^/]+)\/harness-version$/.exec(path);
+    if (method === 'PUT' && version) {
+      const s = this.sessions.get(version[1]!);
+      if (!s) return json({ error: 'session_not_found' }, 404);
+      const bearer = new Headers(init?.headers).get('authorization')?.replace(/^Bearer /, '') ?? '';
+      if (!s.tokens.has(bearer)) return json({ error: 'unauthorized' }, 401);
+      if (s.status !== 'running') return json({ error: 'session_not_running' }, 409);
+      const b = body as Record<string, unknown> | null;
+      const reported = b?.['harness_version'];
+      if (typeof reported !== 'string' || !/^[0-9][A-Za-z0-9.+_-]{0,63}$/.test(reported)
+        || b?.['harness_version_source'] !== 'transcript_reported') return json({ error: 'invalid_request' }, 400);
+      if (s.harnessVersion !== undefined && s.harnessVersion !== reported) return json({ error: 'harness_version_conflict' }, 409);
+      s.harnessVersion = reported;
+      return json({ agent_session_id: s.id, harness_version: reported, harness_version_source: 'transcript_reported' }, 200);
+    }
     const m = /^\/v1\/sessions\/([^/]+)\/(events|complete)$/.exec(path);
     if (method === 'POST' && m) {
       const s = this.sessions.get(m[1]!);
