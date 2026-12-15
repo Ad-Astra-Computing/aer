@@ -80,6 +80,41 @@ afterEach(() => {
 });
 
 describe('the transcript backlog survives a failed send', () => {
+  it('reports a Claude transcript version once without sending transcript content', async () => {
+    const t = transcript(1);
+    fs.appendFileSync(t, JSON.stringify({ type: 'user', version: '2.1.281', message: { content: 'PRIVATE PROMPT' } }) + '\n');
+    const base = { session_id: 'cc-version', transcript_path: t, cwd: dir };
+    await fire({ ...base, hook_event_name: 'SessionStart' });
+    await fire({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/x' }, tool_response: {} });
+    const versions = api.requests.filter((r) => r.method === 'PUT' && r.path.endsWith('/harness-version'));
+    expect(versions).toHaveLength(1);
+    expect(versions[0]?.body).toEqual({ harness_version: '2.1.281', harness_version_source: 'transcript_reported' });
+    expect(JSON.stringify(api.requests)).not.toContain('PRIVATE PROMPT');
+  });
+
+  it('backfills the version later when SessionStart had no transcript row yet', async () => {
+    const t = path.join(dir, 'later.jsonl');
+    const base = { session_id: 'cc-later-version', transcript_path: t, cwd: dir };
+    await fire({ ...base, hook_event_name: 'SessionStart' });
+    expect(api.requests.filter((r) => r.path.endsWith('/harness-version'))).toHaveLength(0);
+    fs.writeFileSync(t, JSON.stringify({ type: 'user', version: '2.1.281', message: { content: 'PRIVATE' } }) + '\n');
+    await fire({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: '/x' }, tool_response: {} });
+    expect(api.requests.filter((r) => r.path.endsWith('/harness-version'))).toHaveLength(1);
+  });
+
+  it('keeps sending evidence while a version update fails, then retries only until success', async () => {
+    const t = transcript(1);
+    fs.appendFileSync(t, JSON.stringify({ type: 'user', version: '2.1.281' }) + '\n');
+    const base = { session_id: 'cc-version-retry', transcript_path: t, cwd: dir };
+    api.fault({ method: 'PUT', path: /\/harness-version$/, status: 500, times: 1 });
+    await fire({ ...base, hook_event_name: 'SessionStart' });
+    expect(api.eventsOf('collector.report')).toHaveLength(1);
+    await fire({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/x' } });
+    await fire({ ...base, hook_event_name: 'Stop' });
+    expect(api.requests.filter((r) => r.path.endsWith('/harness-version'))).toHaveLength(2);
+    expect(api.eventsOf('tool.started')).toHaveLength(1);
+  });
+
   it('keeps model calls scanned before a failed POST queued, and sends each once later', async () => {
     const t = transcript(3);
     const base = { session_id: 'cc-1', transcript_path: t, cwd: dir };

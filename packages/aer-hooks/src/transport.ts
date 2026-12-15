@@ -80,13 +80,13 @@ export interface ApiBase {
   fetch: typeof fetch;
 }
 
-async function call(api: ApiBase, path: string, token: string, body: unknown, timeoutMs: number): Promise<CallResult> {
+async function call(api: ApiBase, path: string, token: string, body: unknown, timeoutMs: number, method: 'POST' | 'PUT' = 'POST'): Promise<CallResult> {
   if (timeoutMs <= 0) return { ok: false, status: NO_ANSWER, error: 'no_time_left' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await api.fetch(`${api.base.baseUrl}${path}`, {
-      method: 'POST',
+      method,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
       signal: controller.signal,
@@ -178,6 +178,12 @@ export function postEvents(api: ApiBase, session: { id: string; ingestToken: str
 
 export function completeSession(api: ApiBase, session: { id: string; ingestToken: string }, timeoutMs: number): Promise<CallResult> {
   return call(api, `/v1/sessions/${session.id}/complete`, session.ingestToken, {}, timeoutMs);
+}
+
+/** Best-effort metadata update; the server accepts only a running session and a transcript-reported version. */
+export function putHarnessVersion(api: ApiBase, session: { id: string; ingestToken: string }, version: string, timeoutMs: number): Promise<CallResult> {
+  return call(api, `/v1/sessions/${session.id}/harness-version`, session.ingestToken,
+    { harness_version: version, harness_version_source: 'transcript_reported' }, timeoutMs, 'PUT');
 }
 
 /** Worth trying again later: the server is busy or briefly unavailable, or never answered. */

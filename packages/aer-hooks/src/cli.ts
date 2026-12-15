@@ -25,6 +25,7 @@ import {
   type HttpSinkOptions,
 } from '@adastracomputing/aer-emit';
 import { normalize, type Harness, type HookEvent, type Lifecycle } from './normalize.js';
+import { claudeTranscriptVersion } from './claude-transcript-version.js';
 import { emitHookEvent, shapesOf } from './core.js';
 import { computeEffectDigestPlan, applyEffectDigestPlan } from './effect-digest-plan.js';
 import { computeVcsPushPlan, applyVcsPushPlan } from './vcs-push-plan.js';
@@ -66,7 +67,7 @@ import { isInvokedDirectly } from './invoked-directly.js';
 import { envWithFile, parseEnvFileFlag } from './env-file.js';
 import { registeredEvents, repoHead, HOOKS_VERSION } from './evidence.js';
 import { stripToIngestPayload } from './shared/ingest-allowlist.js';
-import { openSession, postEvents, completeSession, isRetryable, refusalMessage, type ApiBase, type CallResult } from './transport.js';
+import { openSession, postEvents, completeSession, putHarnessVersion, isRetryable, refusalMessage, type ApiBase, type CallResult } from './transport.js';
 
 // Production POST /v1/sessions has been measured at 3-4s (see aer-hooks README
 // and the tenant-key Argon2id verification cost noted in the project docs), so
@@ -799,6 +800,29 @@ function outcome(r: CallResult): string {
   return r.status === 0 ? 'no answer' : `HTTP ${r.status}`;
 }
 
+/** Version metadata is best effort and must never hold event delivery or completion hostage. */
+async function maybeReportHarnessVersion(ctx: Ctx, session: OpenSession): Promise<void> {
+  const budget = Math.min(1500, remaining(ctx) - EXIT_MARGIN_MS - 3000);
+  if (budget < MIN_CALL_MS) return;
+  const transcriptPath = await withState(ctx, (st) => ({
+    result: st?.session?.id === session.id && st.harnessVersionSentFor !== session.id
+      ? st.versionTranscriptPath : undefined,
+  }));
+  const version = claudeTranscriptVersion(transcriptPath);
+  if (!version) return;
+  const result = await putHarnessVersion(ctx.api, session, version, budget);
+  // A real 4xx means this metadata cannot be attached to the current
+  // session. A transient error leaves the marker open for the next hook.
+  if (result.ok || (!isRetryable(result) && result.status !== 0)) {
+    await withState(ctx, (st) => {
+      if (st === null || st.session?.id !== session.id) return { result: undefined };
+      st.harnessVersionSentFor = session.id;
+      return { result: undefined, save: st };
+    });
+  }
+  if (!result.ok) ctx.warn('harness-version', `aer-hook: Claude Code version metadata was not accepted (${outcome(result)}); recording continues`);
+}
+
 /**
  * Send what is queued, opening and completing the record as needed, while
  * this invocation has time. One invocation at a time holds the network role;
@@ -875,6 +899,7 @@ async function deliver(ctx: Ctx): Promise<void> {
           if (st.outbox.length === 0) delete st.postLimit;
           return { result: undefined, save: st };
         });
+        await maybeReportHarnessVersion(ctx, step.session);
         continue;
       }
       if (r.refusal) {
@@ -962,7 +987,9 @@ async function deliver(ctx: Ctx): Promise<void> {
     }
 
     // complete
-    const r = await completeSession(ctx.api, step.session, timeoutMs);
+    await maybeReportHarnessVersion(ctx, step.session);
+    if (remaining(ctx) < MIN_CALL_MS + EXIT_MARGIN_MS) break;
+    const r = await completeSession(ctx.api, step.session, Math.min(ctx.requestTimeoutMs, remaining(ctx) - EXIT_MARGIN_MS));
     // Already closed (409), or too large to seal (413): either way this
     // session will take nothing more, so the record moves on.
     if (r.ok || sessionGone(r) || r.status === 413) {
@@ -1017,6 +1044,12 @@ async function deliverDirect(event: HookEvent, ctx: Ctx, evidence: Evidence, com
   const session = { id: r.opened.id, ingestToken: r.opened.ingestToken };
   for (let i = 0; i < events.length; i += POST_BATCH) {
     await postEvents(ctx.api, session, events.slice(i, i + POST_BATCH), Math.min(REQUEST_TIMEOUT_MS, remaining(ctx) - EXIT_MARGIN_MS));
+  }
+  // No persistent state means no once-per-session marker. The terminal hook
+  // is the one safe opportunity to attach the current transcript's version.
+  if (complete && harnessOf(event) === 'claude-code' && remaining(ctx) > 3000 + EXIT_MARGIN_MS + MIN_CALL_MS) {
+    const version = claudeTranscriptVersion(event.transcriptPath);
+    if (version) await putHarnessVersion(ctx.api, session, version, Math.min(1500, remaining(ctx) - EXIT_MARGIN_MS - 3000));
   }
   if (complete) await completeSession(ctx.api, session, Math.min(REQUEST_TIMEOUT_MS, remaining(ctx) - EXIT_MARGIN_MS));
 }
@@ -1145,6 +1178,12 @@ async function orchestrateAndEmit(
       state = freshState(at);
     }
     if (evidence.registered !== undefined) state.eventsRegistered = evidence.registered;
+    if (harness === 'claude-code' && !isSubagent) {
+      if (event.kind === 'session_start') delete state.versionTranscriptPath;
+      if (event.transcriptPath !== undefined && event.transcriptPath.length <= 4096) {
+        state.versionTranscriptPath = event.transcriptPath;
+      }
+    }
     const recordedBefore = state.seq > 0;
 
     // Back after a quiet period: close the record the quiet period ended,
