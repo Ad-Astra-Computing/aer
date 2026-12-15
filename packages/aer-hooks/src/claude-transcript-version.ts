@@ -10,8 +10,12 @@ export function claudeTranscriptVersion(transcriptPath: string | undefined): str
   if (!transcriptPath) return undefined;
   let fd: number | undefined;
   try {
-    fd = fs.openSync(transcriptPath, 'r');
-    const size = fs.fstatSync(fd).size;
+    if (!fs.statSync(transcriptPath).isFile()) return undefined;
+    // O_NONBLOCK also covers a file-to-FIFO swap between stat and open.
+    fd = fs.openSync(transcriptPath, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) return undefined;
+    const size = stat.size;
     if (!Number.isSafeInteger(size) || size <= 0) return undefined;
     const start = Math.max(0, size - MAX_READ_BYTES);
     const buffer = Buffer.alloc(Math.min(size, MAX_READ_BYTES));

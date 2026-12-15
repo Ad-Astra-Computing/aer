@@ -31,5 +31,6 @@ describe('Claude transcript version', () => {
     const file = path.join(dir, 'session.jsonl');
     fs.writeFileSync(file, JSON.stringify({ type: 'queue-operation', version: '9.9.9' }) + '\n');
     expect(claudeTranscriptVersion(file)).toBeUndefined();
+    expect(claudeTranscriptVersion(dir)).toBeUndefined();
   });
 });
