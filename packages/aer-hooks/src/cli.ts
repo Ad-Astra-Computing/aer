@@ -465,7 +465,9 @@ function buildQueuedEvents(
   // survive a transcript_path change: a new file with no readable
   // session_meta (yet) would otherwise inherit the previous file's cached
   // value on the next scan, since sameFile would then read true against it.
-  if (codexScan.state.transcriptPath !== undefined && codexScan.state.transcriptPath !== state.transcriptPath) {
+  if (codexScan.state.transcriptPath !== undefined) {
+    // A truncated rollout can keep the same path. The scan resolved its
+    // context, so replace rather than retain a stale provider or turn.
     delete state.provider;
     delete state.turnId;
     delete state.turnModel;

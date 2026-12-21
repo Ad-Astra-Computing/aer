@@ -583,6 +583,10 @@ describe('aer-hook Codex transcript llm usage', () => {
     });
   }
 
+  function turnContextLine(turnId: string, model: string): string {
+    return JSON.stringify({ type: 'turn_context', payload: { turn_id: turnId, model } });
+  }
+
   beforeEach(() => {
     cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer-hooks-codex-transcript-'));
     transcriptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aer-hooks-codex-transcript-file-'));
@@ -623,6 +627,24 @@ describe('aer-hook Codex transcript llm usage', () => {
     const llm = postedEvents.find((e) => e.event_type === 'llm.completed');
     expect(llm).toBeDefined();
     expect(llm!.payload).toMatchObject({ model: 'gpt-5.1-codex', provider: 'openai', input_tokens: 12, output_tokens: 340, turn_id: 'turn_1' });
+  });
+
+  it('retries usage across hook invocations when the first hook omitted its model', async () => {
+    const transcriptPath = path.join(transcriptDir, 'rollout.jsonl');
+    fs.writeFileSync(transcriptPath, tokenUsageRecordLine('resp_retry') + '\n');
+    const sid = 'harness-codex-model-retry';
+    const input = (model?: string): string => JSON.stringify({
+      hook_event_name: 'PostToolUse', session_id: sid, transcript_path: transcriptPath,
+      ...(model ? { model } : {}), turn_id: 'turn_1', tool_use_id: `tu_${model ?? 'missing'}`,
+      tool_name: 'shell', tool_input: {}, tool_response: {},
+    });
+
+    await runHook(['--harness', 'codex'], envWith(), { fetch: fetchImpl, readInput: async () => input() });
+    expect(postedEvents.filter((e) => e.event_type === 'llm.completed')).toHaveLength(0);
+    await runHook(['--harness', 'codex'], envWith(), { fetch: fetchImpl, readInput: async () => input('gpt-5.1-codex') });
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(1);
+    expect(usage[0]!.payload).toMatchObject({ model: 'gpt-5.1-codex', input_tokens: 12, output_tokens: 340 });
   });
 
   it('through the real hook entrypoint, reads the provider off session_meta rather than guessing from the model name', async () => {
@@ -731,6 +753,34 @@ describe('aer-hook Codex transcript llm usage', () => {
     expect(llmEvents[0]!.payload).toMatchObject({ provider: 'ollama' });
     expect(llmEvents[1]!.payload).toMatchObject({ provider: 'openai' });
     expect(llmEvents[2]!.payload).toMatchObject({ provider: 'openai' });
+  });
+
+  it('clears cached provider and turn model when a rollout truncates at the same path', async () => {
+    const transcriptPath = path.join(transcriptDir, 'rollout.jsonl');
+    fs.writeFileSync(transcriptPath, [
+      sessionMetaLine('ollama'), turnContextLine('turn_1', 'llama-3-70b'),
+      tokenUsageRecordLine('resp_1', 'turn_1'),
+    ].join('\n') + '\n');
+    const firstSize = fs.statSync(transcriptPath).size;
+    const sid = 'harness-codex-truncate';
+    const input = (toolUseId: string): string => JSON.stringify({
+      hook_event_name: 'PostToolUse', session_id: sid, transcript_path: transcriptPath,
+      model: 'gpt-6-astra', turn_id: 'turn_2', tool_use_id: toolUseId,
+      tool_name: 'shell', tool_input: {}, tool_response: {},
+    });
+
+    await runHook(['--harness', 'codex'], envWith(), { fetch: fetchImpl, readInput: async () => input('tu_1') });
+    fs.writeFileSync(transcriptPath, sessionMetaLine('openai') + '\n' + tokenUsageRecordLine('resp_2', 'turn_2') + '\n');
+    expect(fs.statSync(transcriptPath).size).toBeLessThan(firstSize);
+    await runHook(['--harness', 'codex'], envWith(), { fetch: fetchImpl, readInput: async () => input('tu_2') });
+    fs.appendFileSync(transcriptPath, tokenUsageRecordLine('resp_3', 'turn_2') + '\n');
+    await runHook(['--harness', 'codex'], envWith(), { fetch: fetchImpl, readInput: async () => input('tu_3') });
+
+    const usage = postedEvents.filter((e) => e.event_type === 'llm.completed');
+    expect(usage).toHaveLength(3);
+    expect(usage.map((e) => [e.payload['model'], e.payload['provider']])).toEqual([
+      ['llama-3-70b', 'ollama'], ['gpt-6-astra', 'openai'], ['gpt-6-astra', 'openai'],
+    ]);
   });
 });
 
