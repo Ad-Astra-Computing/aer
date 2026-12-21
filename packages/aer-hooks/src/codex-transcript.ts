@@ -142,10 +142,17 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
       ...(sameFile && prior.turnModel !== undefined ? { turnModel: prior.turnModel } : {}),
     });
     const events = sameFile ? result.events : result.events.slice(-FIRST_SCAN_MAX_EVENTS);
+    // A usage record without a matching turn context needs the hook model.
+    // If that is absent too, leave the cursor and IDs alone so a later hook
+    // can retry it. A null model means a different turn was observed and is
+    // deliberately not inferred from this hook.
+    if (modelOf(event) === undefined && events.some((usage) => usage.model === undefined)) {
+      return { events: [], state: prior };
+    }
     const nextIds = [...emittedResponseIds, ...events.map((e) => e.responseId)].slice(-MAX_TRACKED_RESPONSE_IDS);
     // Cached once found; a session has one provider for its whole life, so a
     // session_meta already read is never re-read.
-    const provider = (sameFile ? prior.provider : undefined) ?? readSessionMetaProvider(transcriptPath);
+    const provider = (sameFile && !result.reset ? prior.provider : undefined) ?? readSessionMetaProvider(transcriptPath);
 
     return {
       events,
@@ -163,9 +170,9 @@ export function scanCodexTranscriptForLlmUsage(event: HookEvent, prior: CodexTra
 
 /**
  * Emit already-scanned usage events through the sink. Never throws. `model`
- * is the triggering hook event's own `meta.model`: undefined means this call
- * emits nothing, since `model` is required on the llm.completed wire shape
- * and a Codex rollout line carries none of its own to fall back to.
+ * is the triggering hook event's `meta.model`, used only when the matching
+ * rollout turn did not identify a model. An explicit different-turn marker
+ * is never attributed to this hook's model.
  */
 export function emitCodexLlmUsageEvents(
   events: CodexUsageEvent[],

@@ -122,6 +122,12 @@ describe('emitTranscriptLlmUsageForCodex', () => {
     const result = emitTranscriptLlmUsageForCodex(noModel, sink, {}, 'hs-1');
     expect(seen).toHaveLength(0);
     expect(result.emitted).toBe(0);
+    expect(result.state.transcriptOffset).toBeUndefined();
+    expect(result.state.emittedLlmMessageIds).toBeUndefined();
+
+    const retry = emitTranscriptLlmUsageForCodex(toolEndEvent(file), sink, result.state, 'hs-1');
+    expect(retry.emitted).toBe(1);
+    expect(seen[0]!.payload['model']).toBe('gpt-5.1-codex');
   });
 
   it('is incremental across two calls sharing persisted state', () => {
