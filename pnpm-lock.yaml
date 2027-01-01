@@ -61,7 +61,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-auto-node:
     devDependencies:
@@ -73,7 +73,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-emit:
     devDependencies:
@@ -85,7 +85,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-hooks:
     dependencies:
@@ -101,7 +101,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-mcp-guard:
     dependencies:
@@ -129,7 +129,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-mcp-recorder:
     dependencies:
@@ -145,7 +145,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-resource-node:
     dependencies:
@@ -170,7 +170,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/aer-verify:
     devDependencies:
@@ -188,7 +188,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/attestation-test-utils:
     devDependencies:
@@ -223,8 +223,8 @@ importers:
         specifier: ^4.0.78
         version: 4.0.84(zod@4.6.6)
       '@anthropic-ai/sdk':
-        specifier: ^0.127.0
-        version: 0.127.0(zod@4.6.6)
+        specifier: ^1.25.0
+        version: 1.25.0(zod@4.6.6)
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.6)
@@ -248,7 +248,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
       zod:
         specifier: ^4.6.6
         version: 4.6.6
@@ -267,7 +267,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
   packages/sdk-ts:
     devDependencies:
@@ -282,7 +282,7 @@ importers:
         version: 7.0.2
       vitest:
         specifier: ^4.1.12
-        version: 4.1.12(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
+        version: 4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
 
 packages:
 
@@ -338,8 +338,8 @@ packages:
     resolution: {integrity: sha512-jRvAhvW23+TeMGVCME2WGejP/TjzyDg7TplUep3t8HcEYnC2/8zqhCy9RRrjjVs1ljcygABZ8pQ21MbCRdF01w==}
     engines: {node: '>=22'}
 
-  '@anthropic-ai/sdk@0.127.0':
-    resolution: {integrity: sha512-OKiVbG9LHCxjn4fBJZJFy/Bz3hqE1RYpwaeSEDNheQnvz0XNKmGT/Lhkz2Sf1a27Ldt3vVv+BkU81I0U/8EpoQ==}
+  '@anthropic-ai/sdk@1.25.0':
+    resolution: {integrity: sha512-+PBRxK7amKUKyBpP32pyTOZlStogmvBf36RBeBK5osjWmpCupq9Z6FrdN+UiIR6+KdwbCR6196UWH9YOJAiuQQ==}
     hasBin: true
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
@@ -889,6 +889,10 @@ packages:
 
   '@opencode-ai/sdk@1.18.31':
     resolution: {integrity: sha512-Raouthf8Lhe9edjvYeeSK7SgvdoU6bBjH9qV3f70dHoa6h+z0X2TMz/e22/wKp/StlFUZ4kIRpYYxFnY8/k01w==}
+
+  '@opentelemetry/api@1.10.0':
+    resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
+    engines: {node: '>=8.0.0'}
 
   '@pnpm/deps.graph-sequencer@1100.0.1':
     resolution: {integrity: sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A==}
@@ -2203,8 +2207,9 @@ snapshots:
     dependencies:
       json-schema: 0.4.0
 
-  '@anthropic-ai/sdk@0.127.0(zod@4.6.6)':
+  '@anthropic-ai/sdk@1.25.0(zod@4.6.6)':
     dependencies:
+      '@opentelemetry/api': 1.10.0
       json-schema-to-ts: 3.1.1
       standardwebhooks: 1.1.1
     optionalDependencies:
@@ -2638,6 +2643,8 @@ snapshots:
   '@opencode-ai/sdk@1.18.31':
     dependencies:
       cross-spawn: 7.1.2
+
+  '@opentelemetry/api@1.10.0': {}
 
   '@pnpm/deps.graph-sequencer@1100.0.1': {}
 
@@ -3741,7 +3748,7 @@ snapshots:
       tsx: 4.23.15
       yaml: 2.9.0
 
-  vitest@4.1.12(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)):
+  vitest@4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(msw@2.15.0(@types/node@22.20.4)(typescript@7.0.2))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
@@ -3764,11 +3771,12 @@ snapshots:
       vite: 7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
+      '@opentelemetry/api': 1.10.0
       '@types/node': 22.20.4
     transitivePeerDependencies:
       - msw
 
-  vitest@4.1.12(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)):
+  vitest@4.1.12(@opentelemetry/api@1.10.0)(@types/node@22.20.4)(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)):
     dependencies:
       '@vitest/expect': 4.1.12
       '@vitest/mocker': 4.1.12(msw@3.0.2(@types/node@22.20.4)(graphql@16.14.2)(typescript@7.0.2)(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)))(vite@7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0))
@@ -3791,6 +3799,7 @@ snapshots:
       vite: 7.3.8(@types/node@22.20.4)(tsx@4.23.15)(yaml@2.9.0)
       why-is-node-running: 2.3.0
     optionalDependencies:
+      '@opentelemetry/api': 1.10.0
       '@types/node': 22.20.4
     transitivePeerDependencies:
       - msw
